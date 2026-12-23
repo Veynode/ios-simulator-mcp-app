@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Simulator</title>
+    <style>
+      /* style */
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav id="menus" aria-label="Simulator"></nav>
+      <div id="choices">
+        <button type="button" id="choice" aria-label="Device"></button>
+        <div id="zoom" role="group" aria-label="Zoom"></div>
+      </div>
+    </header>
+    <main>
+      <div id="room">
+        <div id="device" hidden>
+          <div id="body"></div>
+          <div id="screen">
+            <canvas role="img" tabindex="0"></canvas>
+            <textarea
+              aria-label="Keys for the simulator"
+              tabindex="-1"
+              autocapitalize="none"
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+            ></textarea>
+            <canvas id="drawing" hidden></canvas>
+            <div id="picked" hidden></div>
+            <div class="dot" hidden></div>
+            <div class="dot" hidden></div>
+          </div>
+        </div>
+        <span id="label" hidden></span>
+      </div>
+      <div id="words" role="status">
+        <p></p>
+        <button type="button" hidden></button>
+      </div>
+    </main>
+    <footer>
+      <div id="deaf" hidden>
+        <p>Touches do not reach this simulator. To reconnect, its Home Screen restarts and its open apps close.</p>
+        <button type="button">Reconnect touch</button>
+      </div>
+      <div id="toast" role="status"></div>
+      <div id="tools" role="toolbar" aria-label="Tools"></div>
+    </footer>
+    <!-- Xcode's frames are nearly black. On a dark page they are lighter, and what is black in them stays so. -->
+    <svg width="0" height="0" aria-hidden="true">
+      <filter id="lighter" color-interpolation-filters="sRGB">
+        <feComponentTransfer>
+          <feFuncR type="table" tableValues="0 0.41 0.46 0.51 0.67 0.84 1" />
+          <feFuncG type="table" tableValues="0 0.41 0.46 0.51 0.67 0.84 1" />
+          <feFuncB type="table" tableValues="0 0.42 0.47 0.52 0.68 0.84 1" />
+        </feComponentTransfer>
+      </filter>
+    </svg>
+    <script type="module">
+      /* script */
+    </script>
+  </body>
+</html>

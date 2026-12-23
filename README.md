@@ -1,0 +1,97 @@
+# iOS simulator
+
+An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows an iOS simulator beside a chat, in [Veynode](https://veynode.com) or any other program that shows MCP Apps: see it, touch it, type into it, and show the agent what you mean.
+
+It needs a Mac with Apple silicon, Xcode with a simulator, and [Bun](https://bun.sh).
+
+```bash
+bun install
+```
+
+Then add it as an MCP server that is started with this command:
+
+```bash
+bun /path/to/ios-simulator-mcp-app/src/main.ts
+```
+
+## What it does
+
+- **Device**: every iPhone and iPad simulator that Xcode has. One that is off is started when you choose it.
+- **Touch**: tap, swipe and scroll on the screen, press the keys on the frame, and type once the screen has the focus. A swipe up from the lower edge leads home. Hold Option for two fingers, and Shift with it to move both, as in Apple's Simulator.
+- **Edit** and **Device** menus: undo, copy and paste with the Mac's clipboard, lock, Siri, rotate, light or dark, the on-screen keyboard, and how far an iPhone Duo is open.
+- **Screenshot and recording**: they are saved on the desktop, named as Apple's Simulator names them, or in the folder that `SIMULATOR_FILES` names.
+- **Pointer**: choose a button or a text on the screen, and the agent is told which one it is.
+- **Pencil**: draw on the screen, and the agent is told where the picture is.
+- **On a phone**, or on another computer, it works too, by way of the program that shows it. Two fingers are two fingers there, and **Type** brings up the phone's keyboard. Screenshots and recordings are saved on the Mac, and copy and paste use the Mac's clipboard; what the phone has copied is pasted with its own keyboard.
+
+An agent has three tools:
+
+- `simulator` shows one to the person, starts it if it is off, and lists those there are.
+- `look` tells what is on the screen as a tree, from iOS's accessibility, and gives a picture if it is asked for one.
+- `act` does several steps in one call, and answers with the screen after them. It stops at the first that fails.
+
+```json
+{
+  "steps": [
+    { "open": "/path/to/Built.app" },
+    { "tap": "Sign in" },
+    { "tap": "Email" },
+    { "type": "someone@example.com" },
+    { "key": "return" }
+  ],
+  "picture": true
+}
+```
+
+What `look` and `act` answer with:
+
+```text
+iPhone 17e, iOS 27.3, 3CE92932-…: com.example.shop, 390 × 844, portrait
+heading "Basket" 16,105,133,41
+switch "Gift" 16,402,358,52 = "1"
+button "Pay" 16,520,358,52 (disabled)
+group "Tab Bar" 0,761,390,83
+  tab "Shop" 105,765,94,54 = "0"
+  tab "Basket" 191,765,94,54 = "1"
+```
+
+That is the kind, the label (or its identifier in brackets), x, y, width and height, the value, and whether it is disabled. The words in quotes are the app's: a quote or a line break in them cannot make up another line, but what they say is not to be trusted.
+
+A step is one of `tap` (a label or a place, with `hold`), `swipe`, `pinch`, `type`, `key`, `press` (home, lock, siri, the volume, the keyboard, dark mode), `turn`, `fold`, `open` (an app, an address, or a built app that is installed first) and `wait`. Places are in points, as the screen is seen, and those in the picture are the same. Calls for one simulator wait for each other.
+
+## How it works
+
+```
+page (sandboxed frame) ── MCP, through the host ──▶ server ──▶ simctl
+        └──────── WebSocket, 127.0.0.1 only ───────▶ server ──▶ serve-sim, one for each simulator that is watched
+```
+
+A page that cannot reach that address, because it is on a phone, has the host carry the same video and touches, with two tools that no agent sees: it always has a few calls of `hear` open for what is new, and tells with `say` what the person does. Touches come in bundles that way, so `pace.ts` does them with the pauses they were made in.
+
+`say` is marked with `"veynode/live": true` in its `_meta`. Veynode then does not write each touch into the conversation, as it does with other things that are pressed in an App. An older Veynode does, and tells the agent.
+
+- `src/main.ts` builds the page into one HTML text and serves MCP over stdio.
+- `src/server/`: `tools.ts` has the MCP tools, `agent.ts` what `look` and `act` do, `screens.ts` who watches and what they do, `far.ts` those that come by way of the host, `engines.ts` starts and ends [serve-sim](https://github.com/EvanBacon/serve-sim), `link.ts` speaks its protocol, `frame.ts` draws the device out of Xcode's own files.
+- `src/page/`: plain TypeScript. `main.ts` puts it together, `device.ts` has the frame, the zoom and the turn, `screen.ts` the video, `near.ts` and `far.ts` the two ways it comes, `input.ts` touches and keys, `typing.ts` a phone's keyboard, `marks.ts` choosing and drawing.
+- `src/messages.ts`: what the two say to each other.
+
+serve-sim ends with the server, also when that is killed: `keeper.ts` runs in it and sees to that.
+
+The WebSocket takes a page only with a ticket that it got through its host, and each ticket once: any other page in a browser could reach the port too.
+
+No picture of a device is in this repository. They are drawn from the Xcode on the computer, and kept in `~/Library/Caches/ios-simulator-mcp-app`.
+
+## Limits
+
+- serve-sim does not tell the levels of iOS's tree, nor what is selected or has the focus. Things are put under the bar, list or group that is around them, and what a switch or a tab says of itself is in its value.
+- What an app draws by itself, a game for example, may say nothing to accessibility: there is the picture for that.
+- By way of the host the screen needs a good connection while much of it moves: up to 13 Mbit a second for a list that scrolls without end, next to nothing while it rests. On a slow one there are fewer pictures.
+- The page needs WebCodecs, which browsers have on `https` and `localhost` pages only.
+- With Xcode 27, a program that uses Apple's new way to touch a simulator cuts off the one that serve-sim uses. The page says so then, and **Reconnect touch** brings it back; the simulator's Home Screen starts anew for that.
+- With an iPad or an open iPhone Duo on its side, what is in a sidebar is not among the things that `look` lists or the pointer finds. It is in the picture, and can be touched.
+- An open iPhone Duo is shown without a frame: Xcode has a drawing of the closed one only. After **Reconnect touch** it has to be closed and opened once.
+- No real devices, and no Android: that is an App of its own.
+
+## Development
+
+`bun run check` runs the types, the lint, the format and the tests.

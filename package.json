@@ -1,0 +1,30 @@
+{
+  "name": "@veynode/ios-simulator-mcp-app",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "An MCP App with the iOS simulators of this Mac: see, touch, type, turn, record, and point out things to the agent",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsc",
+    "lint": "oxlint",
+    "fmt": "oxfmt",
+    "test": "bun test",
+    "check": "bun run --parallel typecheck lint test 'fmt:check'",
+    "fmt:check": "oxfmt --check"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "lucide": "^1.96.0",
+    "serve-sim": "0.1.50",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/bun": "latest",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "typescript": "^7.1.2"
+  }
+}

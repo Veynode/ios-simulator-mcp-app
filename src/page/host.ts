@@ -1,0 +1,60 @@
+/** The page's side of an MCP App (spec 2026-01-26): JSON-RPC with whoever shows it, over `postMessage`. */
+
+type Json = Record<string, unknown>;
+type ToolResult = { content?: { type: string; text?: string }[]; structuredContent?: unknown; isError?: boolean };
+
+export type HostListener = {
+  /** What the host says of itself: at first all of it, later what has changed. */
+  onContext: (context: Json) => void;
+  /** It takes the page away. */
+  onEnd: () => void;
+};
+
+let last = 0;
+const waiting = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
+
+// Whoever holds the frame gets it. Nothing here is a secret from them: they carry the tools' answers too.
+const post = (message: Json) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+
+const request = (method: string, params: Json) =>
+  new Promise<unknown>((resolve, reject) => {
+    waiting.set(++last, { resolve, reject });
+    post({ id: last, method, params });
+  });
+
+export const notify = (method: string, params: Json) => post({ method, params });
+
+/** Calls a tool of the App's own server. What went wrong is for the person to read. */
+export async function call<Result>(name: string, args: Json = {}): Promise<Result> {
+  const result = (await request("tools/call", { name, arguments: args })) as ToolResult;
+  const words = (result.content ?? []).map(({ text = "" }) => text).join("\n");
+  if (result.isError) throw new Error(words || "It did not work");
+  return result.structuredContent as Result;
+}
+
+export async function connect({ onContext, onEnd }: HostListener): Promise<void> {
+  addEventListener("message", ({ source, data }: MessageEvent<Json>) => {
+    if (source !== parent || data?.jsonrpc !== "2.0") return;
+    if (data.method === undefined) {
+      const one = waiting.get(data.id as number);
+      waiting.delete(data.id as number);
+      if (data.error) one?.reject(new Error(String((data.error as Json).message)));
+      else one?.resolve(data.result);
+      return;
+    }
+    if (data.method === "ui/notifications/host-context-changed") onContext((data.params ?? {}) as Json);
+    if (data.method === "ui/resource-teardown") onEnd();
+    if (data.id !== undefined) post({ id: data.id, result: {} });
+  });
+  const { hostContext = {} } = (await request("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "iOS simulator", version: "0.0.0" },
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+  })) as { hostContext?: Json };
+  onContext(hostContext);
+  notify("ui/notifications/initialized", {});
+}
+
+/** The agent hears this with the person's next words. Each one takes the place of the last. */
+export const note = (text: string): Promise<unknown> =>
+  request("ui/update-model-context", { content: [{ type: "text", text }] });

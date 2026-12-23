@@ -1,0 +1,456 @@
+/* The colours are the host's (MCP Apps, `styles.variables`). Those here are for one that gives none. */
+:root {
+  --back: var(--color-background-primary, light-dark(#fff, #1a1a1a));
+  --soft: var(--color-background-secondary, light-dark(#f4f4f5, #2a2a2a));
+  --text: var(--color-text-primary, light-dark(#18181b, #fafafa));
+  --quiet: var(--color-text-secondary, light-dark(#71717a, #a1a1aa));
+  --line: var(--color-border-primary, light-dark(#e4e4e7, #363636));
+  --ring: var(--color-ring-primary, light-dark(#a1a1aa, #71717a));
+  --mark: #0a84ff;
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--back);
+  color: var(--text);
+  font: 14px/1.4 var(--font-sans, system-ui, sans-serif);
+}
+
+/* In a conversation it has no height of its own, so it says one, and shows the device alone. */
+html[data-inline],
+html[data-inline] body {
+  height: 480px;
+}
+
+html[data-inline] :is(header, #tools) {
+  display: none;
+}
+
+/* A phone's keyboard leaves little room for the device. */
+html[data-typing] header {
+  display: none;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button:disabled {
+  opacity: 0.4;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+header {
+  flex: none;
+  padding: 0 8px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+#menus,
+#choices,
+#zoom {
+  display: flex;
+  align-items: center;
+}
+
+#menus {
+  height: 36px;
+}
+
+#choices {
+  height: 34px;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#menus button,
+#choice {
+  min-width: 0;
+  height: 28px;
+  gap: 4px;
+  padding: 0 8px 0 12px;
+  border-radius: 8px;
+}
+
+#choice span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#choice small {
+  flex: none;
+  margin-left: 2px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+header svg.chevron {
+  color: var(--quiet);
+}
+
+#zoom {
+  flex: none;
+}
+
+#zoom button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+/* A thin line between them. */
+#zoom button + button {
+  position: relative;
+  margin-left: 9px;
+}
+
+#zoom button + button::before {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: -5px;
+  width: 1px;
+  background: var(--line);
+  content: "";
+}
+
+:is(#menus, #choices, #tools) button:not(:disabled):is(:hover, [aria-expanded="true"]),
+:is(#zoom, #tools) button[aria-pressed="true"] {
+  background: var(--soft);
+}
+
+[popover] {
+  position: fixed;
+  inset: auto;
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 60px);
+  padding: 5px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--border-radius-md, 10px);
+  background: var(--back);
+  color: inherit;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+}
+
+[role="menu"] button {
+  display: flex;
+  width: 100%;
+  min-height: 30px;
+  justify-content: flex-start;
+  padding: 0 10px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+[role="menu"] button:not(:disabled):is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--soft);
+}
+
+[role="menu"] button svg {
+  width: 14px;
+  height: 14px;
+}
+
+[role="menu"] button svg.off {
+  visibility: hidden;
+}
+
+[role="menu"] :is(kbd, small) {
+  margin-left: auto;
+  padding-left: 24px;
+  color: var(--quiet);
+  font: inherit;
+  font-size: 13px;
+}
+
+[role="menu"] hr {
+  margin: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* It scrolls once the device is larger than the room for it. */
+main {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: safe center;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* As large as the device is with its size and turn, which are drawn only (`device.ts`). */
+#room {
+  position: relative;
+}
+
+#device {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  transition: rotate 0.3s ease;
+}
+
+#device > *,
+#screen > * {
+  position: absolute;
+}
+
+#body {
+  inset: 0;
+  pointer-events: none;
+}
+
+#body img,
+.key img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#body img {
+  position: absolute;
+}
+
+html[data-theme="dark"] :is(#body, .key) img {
+  filter: url("#lighter");
+}
+
+.key {
+  transition: translate 0.12s ease;
+}
+
+.key:hover {
+  translate: var(--out-x) var(--out-y);
+}
+
+.key .pressed,
+.key:active :not(.pressed) {
+  display: none;
+}
+
+.key:active .pressed {
+  display: block;
+}
+
+#screen {
+  overflow: hidden;
+  background: #000;
+  mask-size: 100% 100%;
+}
+
+#screen > canvas {
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* It only brings up a phone's keyboard. With smaller letters iOS would zoom to it. */
+#screen > textarea {
+  top: 50%;
+  left: 50%;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  resize: none;
+  pointer-events: none;
+}
+
+#drawing {
+  cursor: crosshair;
+}
+
+#picked {
+  border: 2px solid var(--mark);
+  border-radius: 6px;
+  background: rgb(10 132 255 / 0.15);
+  pointer-events: none;
+}
+
+/* Where two fingers are. */
+.dot {
+  width: 30px;
+  height: 30px;
+  translate: -50% -50%;
+  border: 1px solid rgb(0 0 0 / 0.35);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.55);
+  pointer-events: none;
+}
+
+/* Not on the device: it is to be read on a turned one too, and as large on a small one. */
+#label {
+  position: absolute;
+  max-width: 260px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--mark);
+  color: #fff;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+#words {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 320px;
+  padding: 16px;
+  color: var(--quiet);
+  text-align: center;
+}
+
+#words button,
+#deaf button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--back);
+  color: var(--text);
+  font-weight: 500;
+}
+
+:is(#words, #deaf) button:hover {
+  background: var(--soft);
+}
+
+/* The host's insets, set by the script: something of its own may lie over the foot. */
+footer {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px max(16px, var(--bottom, 0px));
+}
+
+html[data-inline] footer {
+  padding: 0;
+}
+
+#deaf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  max-width: 480px;
+  padding: 10px 12px;
+  border-radius: var(--border-radius-md, 10px);
+  background: var(--soft);
+}
+
+#deaf p {
+  flex: 1 1 200px;
+}
+
+#toast {
+  position: absolute;
+  bottom: 100%;
+  max-width: calc(100% - 24px);
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: var(--text);
+  color: var(--back);
+  overflow-wrap: anywhere;
+}
+
+#toast:empty {
+  display: none;
+}
+
+#tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: light-dark(var(--back), color-mix(in srgb, var(--back), #000 30%));
+}
+
+#tools button {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+#tools button.words {
+  padding: 0 10px;
+}
+
+#tools button.on {
+  color: #ff453a;
+}
+
+@media (pointer: coarse) {
+  #tools button,
+  #zoom button {
+    min-width: 36px;
+    height: 36px;
+  }
+
+  [role="menu"] button,
+  #words button {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
