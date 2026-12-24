@@ -71,6 +71,8 @@ export const DEEDS = [
   "record",
   "stop-recording",
   "elements",
+  "sound",
+  "no-sound",
 ] as const;
 export type Deed = (typeof DEEDS)[number];
 
@@ -96,12 +98,17 @@ export type ToPage =
   /** Only of one that folds. */
   | { pose: Pose }
   | { recording: boolean }
+  /** What the simulator plays comes here. */
+  | { sound: boolean }
   | { saved: "screenshot" | "recording" | "drawing"; path: string }
   | { elements: Element[]; app: string }
   | { failed: string };
 
-/** The screen comes in binary messages: one byte for the kind, then the data. */
-export const UNIT = { description: 1, key: 2, delta: 3, still: 4 } as const;
+/**
+ * The screen comes in binary messages: one byte for the kind, then the data. `sound`: a piece of Opus, 48 kHz with two
+ * channels.
+ */
+export const UNIT = { description: 1, key: 2, delta: 3, still: 4, sound: 5 } as const;
 
 /**
  * Where the server listens: the first that is free, for there is one server for each program that uses it. The page may

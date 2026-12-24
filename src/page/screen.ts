@@ -9,6 +9,7 @@ type Listener = {
   /** The first picture is there, or one of another size. */
   onPicture: () => void;
   onNews: (news: ToPage) => void;
+  onSound: (piece: Uint8Array<ArrayBuffer>) => void;
   /** It has ended by itself. `isLost`: nobody said so, and it may be there again soon. */
   onEnd: (why: string, isLost: boolean) => void;
 };
@@ -24,7 +25,7 @@ export const isFar = () => isAway;
 export function watch(
   { address, ticket }: Watch,
   canvas: HTMLCanvasElement,
-  { onPicture, onNews, onEnd }: Listener,
+  { onPicture, onNews, onSound, onEnd }: Listener,
 ): Watching {
   const stop = new AbortController();
   const { signal } = stop;
@@ -71,6 +72,7 @@ export function watch(
     },
     [UNIT.key]: (data) => decode("key", data),
     [UNIT.delta]: (data) => decode("delta", data),
+    [UNIT.sound]: onSound,
     // What is there before the video is.
     [UNIT.still]: (data) =>
       void createImageBitmap(new Blob([data], { type: "image/jpeg" })).then(

@@ -18,6 +18,7 @@ import { describe, Drawing, elementAt } from "./marks";
 import { type Item, menu } from "./menu";
 import { holdAt, typing } from "./typing";
 import { isFar, type Watching, watch } from "./screen";
+import { canHear, openPlayer, type Player } from "./sound";
 import { turned } from "../turn";
 
 const TOAST_MS = 4000;
@@ -45,6 +46,8 @@ let chosen: Simulator | undefined;
 let watching: Watching | undefined;
 let frame: Frame | undefined;
 let recording = false;
+/** What the simulator plays is heard here. */
+let player: Player | undefined;
 /** Of one that folds. */
 let pose: Pose | undefined;
 /** Which attempt to show one this is: an answer to an earlier one is late. */
@@ -97,9 +100,28 @@ function stop(): void {
   watching = undefined;
   frame = undefined;
   recording = false;
+  silence();
   pose = undefined;
   setMode("use");
   one("#deaf").hidden = true;
+}
+
+function listenIn(): void {
+  if (player) {
+    act("no-sound");
+    return silence();
+  }
+  player = openPlayer((why) => {
+    act("no-sound");
+    silence();
+    toast(why);
+  });
+  act("sound");
+}
+
+function silence(): void {
+  player?.close();
+  player = undefined;
 }
 
 /** Looks which simulators there are, and shows the one that was chosen, or else the first that runs. */
@@ -137,6 +159,7 @@ async function show(): Promise<void> {
         showTools();
       },
       onNews: hear,
+      onSound: (piece) => player?.play(piece),
       onEnd: (why, isLost) => {
         stop();
         if (isSeen) tries = isLost ? TRIES : 0;
@@ -168,6 +191,8 @@ function hear(news: ToPage): void {
   else if ("recording" in news) {
     ({ recording } = news);
     showTools();
+  } else if ("sound" in news) {
+    if (!news.sound) silence();
   } else if ("elements" in news) {
     elements = { all: news.elements, app: news.app };
     canvas.style.cursor = "";
@@ -239,6 +264,7 @@ const menus: Record<string, () => Item[]> = {
     row("Light or dark", () => act("appearance")),
     row("On-screen keyboard", () => act("keyboard")),
     "line",
+    ...(canHear() ? [row("Sound", listenIn, { checked: player !== undefined }), "line" as const] : []),
     row("Take a screenshot", () => act("screenshot")),
     row(recording ? "Stop recording" : "Record the screen", record),
   ],

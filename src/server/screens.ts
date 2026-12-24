@@ -34,6 +34,7 @@ import {
   simulators,
   takeClipboard,
 } from "./simctl";
+import { soundOf } from "./sound";
 import { type } from "./type";
 import { Units } from "./units";
 
@@ -55,6 +56,8 @@ export type Watcher = {
   down?: Touch | Fingers | undefined;
   /** What stops the recording that this page has begun. Null: it is about to begin. */
   recording?: string | null | undefined;
+  /** Ends what is heard. */
+  sound?: AbortController | undefined;
   ahead: number;
   /** It waits for the page. */
   more?: (() => void) | undefined;
@@ -361,7 +364,33 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
     const { elements, app } = await lookAt(shown.id, engine.helper);
     tell(page, { elements, app });
   },
+  sound,
+  "no-sound": async ({ data }) => {
+    data.sound?.abort();
+    data.sound = undefined;
+  },
 };
+
+/** Until it is stopped or the page goes away. The page hears when it begins and ends. */
+async function sound(page: Page): Promise<void> {
+  const { data } = page;
+  if (data.sound) return;
+  const stop = (data.sound = new AbortController());
+  let hasBegun = false;
+  try {
+    for await (const piece of soundOf(data.shown.id, AbortSignal.any([stop.signal, data.gone.signal]))) {
+      if (!hasBegun) tell(page, { sound: true });
+      hasBegun = true;
+      page.sendBinary(Buffer.concat([Buffer.of(UNIT.sound), piece]));
+    }
+  } finally {
+    // Else it was stopped, and may have been begun anew.
+    if (data.sound === stop) {
+      data.sound = undefined;
+      tell(page, { sound: false });
+    }
+  }
+}
 
 /** The video. Not with `fetch`, which gives up on a screen that rests for five minutes. */
 async function streamOf({ helper }: Engine, signal: AbortSignal): Promise<AsyncIterable<Buffer>> {

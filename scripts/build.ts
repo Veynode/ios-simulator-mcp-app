@@ -10,7 +10,7 @@ const DIST = join(ROOT, "dist");
 await rm(DIST, { recursive: true, force: true });
 const built = await Bun.build({
   entrypoints: [join(ROOT, "src/main.ts")],
-  outdir: DIST,
+  outdir: join(DIST, "server"),
   target: "node",
   external: ["serve-sim"],
   minify: true,
@@ -18,7 +18,7 @@ const built = await Bun.build({
   banner: "#!/usr/bin/env node",
   define: { PAGE: JSON.stringify(await buildPage()) },
 });
-await cp(join(ROOT, "src/server/keeper.js"), join(DIST, "keeper.js"));
+await cp(join(ROOT, "src/server/keeper.js"), join(DIST, "server/keeper.js"));
 
 const inputs = [...Object.keys(built.metafile!.inputs), "node_modules/lucide/"];
 const packages = new Set(inputs.flatMap((path) => /node_modules\/((?:@[^/]+\/)?[^/]+)\/[^]*$/.exec(path)?.[1] ?? []));
