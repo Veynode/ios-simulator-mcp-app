@@ -4,11 +4,17 @@ import { z } from "zod";
 import { PORTS, type Said, type Simulator, type Simulators } from "../messages";
 import { Agent, STEP } from "./agent";
 import type { Engines } from "./engines";
+import logo from "./logo.svg" with { type: "text" };
 import type { Screens } from "./screens";
 import { pick, reconnect, simulators, start } from "./simctl";
 
 const PAGE = "ui://ios-simulator/page";
 const HTML = "text/html;profile=mcp-app";
+const LOGO = {
+  src: `data:image/svg+xml;base64,${Buffer.from(logo).toString("base64")}`,
+  mimeType: "image/svg+xml",
+  sizes: ["any"],
+};
 
 const forPage = { ui: { visibility: ["app"] } };
 const device = z.string().optional().describe("Name or id. Without it: the one in use");
@@ -36,7 +42,7 @@ function running(one: Simulator): Simulator {
 }
 
 export function simulatorServer(engines: Engines, screens: Screens, page: () => Promise<string>): McpServer {
-  const server = new McpServer({ name: "ios-simulator", title: "iOS simulator", version: "0.0.0" });
+  const server = new McpServer({ name: "ios-simulator", title: "iOS simulator", version: "0.0.0", icons: [LOGO] });
 
   server.registerResource("Simulator", PAGE, { mimeType: HTML }, async () => ({
     contents: [
