@@ -1,6 +1,6 @@
 # iOS simulator
 
-[![Check](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml/badge.svg)](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Check](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml/badge.svg)](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml) [![npm](https://img.shields.io/npm/v/@veynode/ios-simulator-mcp-app)](https://www.npmjs.com/package/@veynode/ios-simulator-mcp-app) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows an iOS simulator beside a chat. See it, touch it, type into it, and point out to the agent what you mean. The agent can use it too: it reads the screen, taps, types and opens your app by itself.
 
@@ -10,8 +10,6 @@ An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that show
 </picture>
 
 ## Install
-
-> It is not on npm yet, so what is below does not work before the first release. Until then: clone this repository, run `bun install` in it with [Bun](https://bun.sh), and add `bun /path/to/ios-simulator-mcp-app/src/main.ts` as the command.
 
 It needs a Mac with Apple silicon, Xcode with a simulator, and [Node.js](https://nodejs.org) 22 or newer.
 
