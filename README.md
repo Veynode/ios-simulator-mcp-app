@@ -15,7 +15,7 @@ It needs a Mac with Apple silicon, Xcode with a simulator, and [Node.js](https:/
 
 [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=ios-simulator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkB2ZXlub2RlL2lvcy1zaW11bGF0b3ItbWNwLWFwcEBsYXRlc3QiXX0%3D) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install-0098FF)](https://insiders.vscode.dev/redirect/mcp/install?name=ios-simulator&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40veynode%2Fios-simulator-mcp-app%40latest%22%5D%7D)
 
-**[Veynode](https://github.com/Veynode/next)**: Settings, MCP servers, +, and this as the command:
+**[Veynode](https://github.com/Veynode/veynode)**: Settings, MCP servers, +, and this as the command:
 
 ```text
 npx -y @veynode/ios-simulator-mcp-app@latest
