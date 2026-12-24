@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { Element, Orientation, Pose } from "../messages";
 import { turned, uprightBox } from "../turn";
 import { orientationOf } from "./simctl";
@@ -139,7 +141,7 @@ export class Link {
   /** As on a real one. What serve-sim calls the Siri button restarts the simulator's whole system. */
   async callSiri(): Promise<void> {
     void this.sure("button", { button: "", phase: "down", ...SIDE_KEY });
-    await Bun.sleep(HELD_MS);
+    await sleep(HELD_MS);
     await this.sure("button", { button: "", phase: "up", ...SIDE_KEY });
   }
 

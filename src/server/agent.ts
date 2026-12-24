@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -275,7 +276,7 @@ async function take(step: Step, { shown: { id, folds }, helper, link, seen, sign
   } else if (step.fold) {
     if (!folds) throw new Error("Only an iPhone Duo folds");
     link.say("fold", { pose: step.fold });
-    await Bun.sleep(FOLD_MS);
+    await pause(FOLD_MS);
   } else if (step.open !== undefined) await bringUp(id, helper, step.open);
   else if (step.wait !== undefined) await pause(step.wait * 1000, undefined, { signal });
 }
@@ -288,7 +289,7 @@ async function bringUp(id: string, helper: string, what: string): Promise<void> 
   while (performance.now() < until) {
     const front = await frontOf(helper);
     if (app ? front === app : front !== before) return;
-    await Bun.sleep(100);
+    await pause(100);
   }
 }
 
@@ -307,7 +308,7 @@ function placeOn({ size, orientation }: Seen, x: number, y: number) {
 async function inFrames(seconds: number, draw: (part: number) => void): Promise<void> {
   const begun = performance.now();
   for (let part = 0; part < 1;) {
-    await Bun.sleep(FRAME_MS);
+    await pause(FRAME_MS);
     part = Math.min(1, (performance.now() - begun) / (seconds * 1000));
     draw(part);
   }
@@ -321,7 +322,7 @@ async function drag(link: Link, seen: Seen, way: [number, number, number, number
   link.say("touch", { type: "begin", ...at(0), ...(edge && { edge }) });
   if (isLong)
     await inFrames(seconds, (part) => link.say("touch", { type: "move", ...at(part), ...(edge && { edge }) }));
-  else await Bun.sleep(seconds * 1000);
+  else await pause(seconds * 1000);
   arrived(await link.sure("touch", { type: "end", ...at(1), ...(edge && { edge }) }));
 }
 
@@ -366,11 +367,11 @@ async function pictureOf(helper: string, { size, orientation }: Look): Promise<s
     // It is upright, however the simulator is turned.
     const taken = await ask(helper, "/screenshot");
     if (!taken.ok) throw new Error("The simulator gives no picture");
-    await Bun.write(whole, taken);
+    await writeFile(whole, Buffer.from(await taken.arrayBuffer()));
     const sides = [Math.max(size.width, size.height), Math.min(size.width, size.height)].map(String);
     const as = ["--rotate", String(angleOf(orientation)), "-s", "formatOptions", "80"];
     await run(["/usr/bin/sips", "--resampleHeightWidth", ...sides, ...as, whole, "--out", small]);
-    return Buffer.from(await Bun.file(small).bytes()).toString("base64");
+    return await readFile(small, "base64");
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

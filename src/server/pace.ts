@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 /** `at`: when it was done, in ms of the page's own clock. */
 export type Timed<Said> = { at: number; said: Said };
 
@@ -22,7 +24,7 @@ export class Pace<Said> {
 
   readonly #clock: Clock;
 
-  constructor(work: (said: Said) => unknown, clock: Clock = { now: () => performance.now(), sleep: Bun.sleep }) {
+  constructor(work: (said: Said) => unknown, clock: Clock = { now: () => performance.now(), sleep }) {
     this.#do = work;
     this.#clock = clock;
   }

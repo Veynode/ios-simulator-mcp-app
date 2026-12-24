@@ -1,11 +1,41 @@
 {
   "name": "@veynode/ios-simulator-mcp-app",
-  "version": "0.0.0",
-  "private": true,
-  "type": "module",
+  "version": "0.1.0",
   "description": "An MCP App with the iOS simulators of this Mac: see, touch, type, turn, record, and point out things to the agent",
+  "keywords": [
+    "mcp",
+    "mcp-app",
+    "mcp-server",
+    "ios",
+    "ios-simulator",
+    "simulator",
+    "xcode"
+  ],
+  "homepage": "https://github.com/Veynode/ios-simulator-mcp-app#readme",
+  "bugs": "https://github.com/Veynode/ios-simulator-mcp-app/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Veynode/ios-simulator-mcp-app.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "bin": "dist/main.js",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "os": [
+    "darwin"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "start": "bun src/main.ts",
+    "build": "bun scripts/build.ts",
+    "prepack": "bun run build",
     "typecheck": "tsc",
     "lint": "oxlint",
     "fmt": "oxfmt",
@@ -14,17 +44,20 @@
     "fmt:check": "oxfmt --check"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.6.0",
-    "lucide": "^1.96.0",
-    "serve-sim": "0.1.50",
-    "zod": "^4.6.7"
+    "serve-sim": "0.1.50"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@types/bun": "latest",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "lucide": "^1.96.0",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "ws": "8.23.4",
+    "zod": "^4.6.7"
   }
 }

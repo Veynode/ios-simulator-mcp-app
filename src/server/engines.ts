@@ -1,20 +1,23 @@
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Its package lets nobody name the program itself, which is beside this. */
 const PROGRAM = join(dirname(fileURLToPath(import.meta.resolve("serve-sim/middleware"))), "serve-sim.js");
-const KEEPER = fileURLToPath(new URL("keeper.ts", import.meta.url));
+const KEEPER = fileURLToPath(new URL("keeper.js", import.meta.url));
 const START_MS = 60_000;
 /** One that nobody watches this long ends. The next one takes a second or more to start, and an agent thinks between. */
 const IDLE_MS = 60_000;
 const END_MS = 1500;
 
-type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
+type Child = ChildProcessWithoutNullStreams;
 /** Where serve-sim is: all of it, and what is about this one simulator. */
 export type Engine = { root: string; helper: string };
-type Running = { child: Child; engine: Promise<Engine>; watchers: number; idle?: Timer };
+type Running = { child: Promise<Child>; engine: Promise<Engine>; watchers: number; idle?: NodeJS.Timeout };
 
 /** serve-sim, once for each simulator that is watched. */
 export class Engines {
@@ -52,37 +55,45 @@ export class Engines {
   /** Whoever asks from now on gets another one. */
   async #drop(id: string, running: Running): Promise<void> {
     if (this.#running.get(id) === running) this.#running.delete(id);
-    await stop(running.child);
+    clearTimeout(running.idle);
+    await running.child.then(stop, () => {});
   }
 
   #start(id: string): Running {
     const port = freePort();
-    // Not with `--no-preview`: that ends whatever program it finds on its port. Like this it gives up instead.
-    const options = ["--host", "127.0.0.1", "--port", String(port), "--exit-on-simulator-shutdown"];
-    const child = Bun.spawn([process.execPath, "--preload", KEEPER, PROGRAM, id, ...options], {
-      env: { ...process.env, TMPDIR: this.#folder },
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "pipe",
-      onExit: (ended) => {
-        clearTimeout(running.idle);
-        if (this.#running.get(id)?.child === ended) this.#running.delete(id);
-      },
+    const child = port.then((at) => this.#spawn(id, at));
+    const engine = child.then(async (starting) => {
+      await started(starting);
+      const root = `http://127.0.0.1:${await port}`;
+      return { root, helper: `${root}/helper/${id}` };
     });
-    const root = `http://127.0.0.1:${port}`;
-    const engine = started(child).then(() => ({ root, helper: `${root}/helper/${id}` }));
     const running: Running = { child, engine, watchers: 0 };
     // Who watches hears of it.
-    engine.catch(() => child.kill());
+    engine.then(
+      async () => {
+        await ended(await child);
+        await this.#drop(id, running);
+      },
+      () => this.#drop(id, running),
+    );
     this.#running.set(id, running);
     return running;
   }
+
+  #spawn(id: string, port: number): Child {
+    // Not with `--no-preview`: that ends whatever program it finds on its port. Like this it gives up instead.
+    const options = ["--host", "127.0.0.1", "--port", String(port), "--exit-on-simulator-shutdown"];
+    return spawn(process.execPath, ["--import", KEEPER, PROGRAM, id, ...options], {
+      env: { ...process.env, TMPDIR: this.#folder },
+    });
+  }
 }
 
-function freePort(): number {
-  const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => {} } });
-  const { port } = listener;
-  listener.stop(true);
+async function freePort(): Promise<number> {
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const { port } = listener.address() as AddressInfo;
+  await new Promise((closed) => listener.close(closed));
   return port;
 }
 
@@ -92,26 +103,24 @@ function started(child: Child): Promise<void> {
   const late = setTimeout(() => reject(new Error("The simulator's screen does not start")), START_MS);
   let said = "";
   let wrong = "";
-  void read(child.stdout, (text) => {
+  child.stdout.setEncoding("utf8").on("data", (text: string) => {
     said = (said + text).slice(-1000);
     if (said.includes("- Local:")) resolve();
   });
-  const heard = read(child.stderr, (text) => void (wrong = (wrong + text).slice(-1000)));
-  void child.exited.then(async () => {
-    await heard;
-    reject(new Error(wrong.trim().split("\n").at(-1) || "The simulator's screen has ended"));
-  });
+  child.stderr.setEncoding("utf8").on("data", (text: string) => void (wrong = (wrong + text).slice(-1000)));
+  child.once("error", reject);
+  child.once("close", () => reject(new Error(wrong.trim().split("\n").at(-1) || "The simulator's screen has ended")));
   return promise.finally(() => clearTimeout(late));
 }
 
-async function read(from: ReadableStream<Uint8Array>, hear: (text: string) => void): Promise<void> {
-  const decoder = new TextDecoder();
-  for await (const part of from) hear(decoder.decode(part, { stream: true }));
-}
+const hasEnded = (child: Child) => child.pid === undefined || child.exitCode !== null || child.signalCode !== null;
+
+const ended = async (child: Child): Promise<unknown> => hasEnded(child) || once(child, "exit");
 
 async function stop(child: Child): Promise<void> {
+  if (hasEnded(child)) return;
   child.kill();
   const late = setTimeout(() => child.kill("SIGKILL"), END_MS);
-  await child.exited;
+  await ended(child);
   clearTimeout(late);
 }

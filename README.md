@@ -1,18 +1,48 @@
 # iOS simulator
 
-An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows an iOS simulator beside a chat, in [Veynode](https://veynode.com) or any other program that shows MCP Apps: see it, touch it, type into it, and show the agent what you mean.
+[![Check](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml/badge.svg)](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-It needs a Mac with Apple silicon, Xcode with a simulator, and [Bun](https://bun.sh).
+An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows an iOS simulator beside a chat. See it, touch it, type into it, and point out to the agent what you mean. The agent can use it too: it reads the screen, taps, types and opens your app by itself.
 
-```bash
-bun install
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Veynode/ios-simulator-mcp-app/main/docs/dark.png">
+  <img alt="An iPhone in the App, with its menus above it and the tools below" src="https://raw.githubusercontent.com/Veynode/ios-simulator-mcp-app/main/docs/light.png">
+</picture>
+
+## Install
+
+> It is not on npm yet, so what is below does not work before the first release. Until then: clone this repository, run `bun install` in it with [Bun](https://bun.sh), and add `bun /path/to/ios-simulator-mcp-app/src/main.ts` as the command.
+
+It needs a Mac with Apple silicon, Xcode with a simulator, and [Node.js](https://nodejs.org) 22 or newer.
+
+[![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=ios-simulator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkB2ZXlub2RlL2lvcy1zaW11bGF0b3ItbWNwLWFwcEBsYXRlc3QiXX0%3D) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install-0098FF)](https://insiders.vscode.dev/redirect/mcp/install?name=ios-simulator&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40veynode%2Fios-simulator-mcp-app%40latest%22%5D%7D)
+
+**[Veynode](https://github.com/Veynode/next)**: Settings, MCP servers, +, and this as the command:
+
+```text
+npx -y @veynode/ios-simulator-mcp-app@latest
 ```
 
-Then add it as an MCP server that is started with this command:
+**Claude Code**:
 
 ```bash
-bun /path/to/ios-simulator-mcp-app/src/main.ts
+claude mcp add ios-simulator -- npx -y @veynode/ios-simulator-mcp-app@latest
 ```
+
+**Any other program**, in its list of MCP servers:
+
+```json
+{
+  "mcpServers": {
+    "ios-simulator": {
+      "command": "npx",
+      "args": ["-y", "@veynode/ios-simulator-mcp-app@latest"]
+    }
+  }
+}
+```
+
+Then ask the agent to show you the simulator. [These programs](https://modelcontextprotocol.io/extensions/client-matrix) show MCP Apps; it was tried in Veynode. In one that does not, such as a terminal, the agent can still use its tools.
 
 ## What it does
 
@@ -95,3 +125,27 @@ No picture of a device is in this repository. They are drawn from the Xcode on t
 ## Development
 
 `bun run check` runs the types, the lint, the format and the tests.
+
+## Development
+
+With [Bun](https://bun.sh):
+
+```bash
+bun install
+bun run check   # the types, the lint, the tests and the format
+bun src/main.ts # the server, as it is in src
+```
+
+A release is a tag with the version of `package.json`:
+
+```bash
+npm version minor && git push --follow-tags
+```
+
+[release.yml](.github/workflows/release.yml) then checks and packs it, installs and starts what it has packed, and gives it to npm and to GitHub's releases.
+
+## Licence
+
+[MIT](LICENSE). serve-sim, which comes with it from npm, is under the Apache License 2.0. The frame around a simulator is drawn out of your own Xcode and is no part of this.
+
+This is not made or endorsed by Apple. Apple, iPhone, iPad, Siri and Xcode are trademarks of Apple Inc.

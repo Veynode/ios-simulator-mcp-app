@@ -1,4 +1,5 @@
-import { stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -64,7 +65,7 @@ async function draw(drawings: Drawing[]): Promise<string[]> {
 
 /** A PDF says how large it is. */
 async function sizeOf(pdf: string): Promise<{ width: number; height: number } | undefined> {
-  const text = Buffer.from(await Bun.file(pdf).arrayBuffer()).toString("latin1");
+  const text = await readFile(pdf, "latin1");
   const box = /\/(?:Crop|Media)Box\s*\[\s*([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s+([\d.-]+)\s*\]/.exec(text);
   if (!box) return undefined;
   const [left, bottom, right, top] = box.slice(1).map(Number) as [number, number, number, number];
@@ -102,10 +103,13 @@ export async function frameOf(id: string, engine: Promise<Engine>): Promise<Fram
   const type = await typeOf(id);
   if (type === undefined) return undefined;
   const { mtimeMs } = await stat(CHROMES);
-  const kept = Bun.file(join(KEPT, `${basename(type, ".simdevicetype")} ${Math.round(mtimeMs)}.json`));
-  if (await kept.exists()) return (await kept.json()) as Frame;
+  const kept = join(KEPT, `${basename(type, ".simdevicetype")} ${Math.round(mtimeMs)}.json`);
+  if (existsSync(kept)) return JSON.parse(await readFile(kept, "utf8")) as Frame;
   const frame = await read(id, type, await engine);
-  if (frame) await Bun.write(kept, JSON.stringify(frame));
+  if (frame) {
+    await mkdir(KEPT, { recursive: true });
+    await writeFile(kept, JSON.stringify(frame));
+  }
   return frame;
 }
 
@@ -154,7 +158,7 @@ async function screenOf(type: string) {
   const file = async (key: string) => {
     const name = new RegExp(`<key>${key}</key>\\s*<string>([\\w-]+)</string>`).exec(profile)?.[1];
     const path = name === undefined ? undefined : join(resources, `${name}.pdf`);
-    return path !== undefined && (await Bun.file(path).exists()) ? path : undefined;
+    return path !== undefined && existsSync(path) ? path : undefined;
   };
   const [mask, bar] = await Promise.all([file("framebufferMask"), file("sensorBarImage")]);
   const size = bar && (await sizeOf(bar));

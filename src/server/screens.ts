@@ -1,3 +1,9 @@
+import { once } from "node:events";
+import { writeFile } from "node:fs/promises";
+import { get, type IncomingMessage } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { WebSocket } from "ws";
+
 import {
   type Deed,
   type Fingers,
@@ -11,6 +17,7 @@ import {
   UNIT,
   type Watch,
 } from "../messages";
+import { type Door, openDoor } from "./door";
 import type { Engine, Engines } from "./engines";
 import { Far } from "./far";
 import { newFile } from "./files";
@@ -79,15 +86,15 @@ export class Screens {
   readonly #tickets = new Map<string, Shown>();
   readonly #pages = new Set<Page>();
   readonly #far = new Map<string, Far>();
-  #server: Bun.Server<Watcher> | undefined;
+  #door: Promise<Door> | undefined;
 
   constructor(engines: Pick<Engines, "watch">) {
     this.#engines = engines;
   }
 
   /** Where one page can watch this simulator. */
-  ticket(shown: Shown): Watch {
-    const { port } = (this.#server ??= this.#listen());
+  async ticket(shown: Shown): Promise<Watch> {
+    const { port } = await (this.#door ??= this.#open());
     const ticket = crypto.randomUUID() + crypto.randomUUID();
     this.#tickets.set(ticket, shown);
     setTimeout(() => this.#tickets.delete(ticket), TICKET_MS).unref();
@@ -122,8 +129,7 @@ export class Screens {
   }
 
   #welcome(ticket: string): Far {
-    const shown = this.#tickets.get(ticket);
-    this.#tickets.delete(ticket);
+    const shown = this.#take(ticket);
     if (!shown) return this.#of(ticket);
     const page: Far = new Far(
       watcherOf(shown),
@@ -137,36 +143,40 @@ export class Screens {
 
   close(): void {
     for (const page of this.#pages) page.close();
-    void this.#server?.stop(true);
+    void this.#door?.then((door) => door.close());
   }
 
-  #listen(): Bun.Server<Watcher> {
-    for (const port of PORTS)
-      try {
-        return Bun.serve<Watcher>({
-          hostname: "127.0.0.1",
-          port,
-          fetch: (request, server) => {
-            const ticket = new URL(request.url).pathname.slice(1);
-            const shown = this.#tickets.get(ticket);
-            this.#tickets.delete(ticket);
-            if (shown && server.upgrade(request, { data: watcherOf(shown) })) return undefined;
-            return new Response("Not found", { status: 404 });
-          },
-          websocket: {
-            open: (page) => void this.#show(page),
-            message: (page, message) => {
-              if (typeof message !== "string") return void attempt(page, () => keepDrawing(page, message));
-              const said = fromText(message);
-              if (said) void hear(page, said);
-            },
-            close: (page) => this.#left(page),
-          },
-        });
-      } catch (error) {
-        if ((error as { code?: string }).code !== "EADDRINUSE") throw error;
-      }
-    throw new Error("Too many programs show simulators already");
+  /** Each lets in one page. */
+  #take(ticket: string): Shown | undefined {
+    const shown = this.#tickets.get(ticket);
+    this.#tickets.delete(ticket);
+    return shown;
+  }
+
+  #open(): Promise<Door> {
+    const door = openDoor(PORTS, (ticket) => {
+      const shown = this.#take(ticket);
+      return shown && ((socket) => this.#enter(shown, socket));
+    });
+    // The next one tries again.
+    door.catch(() => (this.#door = undefined));
+    return door;
+  }
+
+  #enter(shown: Shown, socket: WebSocket): void {
+    const page: Page = {
+      data: watcherOf(shown),
+      send: (news) => socket.send(news),
+      sendBinary: (unit) => socket.send(unit),
+      close: (code, why) => socket.close(code, why),
+    };
+    socket.on("message", (message: Buffer, isBinary) => {
+      if (isBinary) return void attempt(page, () => keepDrawing(page, message));
+      const said = fromText(message.toString());
+      if (said) void hear(page, said);
+    });
+    socket.on("close", () => this.#left(page));
+    void this.#show(page);
   }
 
   #left(page: Page): void {
@@ -217,9 +227,8 @@ export class Screens {
         (deaf) => deaf && tell(page, { deaf }),
         () => {},
       );
-      const { body } = await fetch(`${engine.helper}/stream.avcc`, { signal });
       const units = new Units();
-      for await (const part of body ?? [])
+      for await (const part of await streamOf(engine, signal))
         for (const unit of units.take(part)) {
           page.sendBinary(unit);
           if (unit[0] !== UNIT.key && unit[0] !== UNIT.delta) continue;
@@ -302,7 +311,7 @@ function touch(watcher: Watcher, touched: Touch | Fingers): void {
 async function write({ link, shown, gone }: Watcher, text: string): Promise<void> {
   if (!link || gone.signal.aborted) return;
   await type(shown.id, link, text);
-  if (!keysFor(text)) await Bun.sleep(PASTED_MS);
+  if (!keysFor(text)) await sleep(PASTED_MS);
 }
 
 const press = ({ data }: Page, ...keys: (keyof typeof KEY)[]) => data.link?.press(...keys.map((key) => KEY[key]));
@@ -318,7 +327,7 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
   redo: async (page) => press(page, "command", "shift", "z"),
   copy: async (page) => {
     await press(page, "command", "c");
-    await Bun.sleep(COPIED_MS);
+    await sleep(COPIED_MS);
     await takeClipboard(page.data.shown.id);
   },
   paste: async (page) => {
@@ -354,6 +363,15 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
   },
 };
 
+/** The video. Not with `fetch`, which gives up on a screen that rests for five minutes. */
+async function streamOf({ helper }: Engine, signal: AbortSignal): Promise<AsyncIterable<Buffer>> {
+  const asked = get(`${helper}/stream.avcc`, { signal });
+  // Whoever reads it hears of it.
+  asked.on("error", () => {});
+  const [answer] = (await once(asked, "response")) as [IncomingMessage];
+  return answer;
+}
+
 /** Gives what stops it. */
 async function startRecording({ helper }: Engine): Promise<string> {
   const answer = await fetch(`${helper}/recording/start`, { method: "POST" });
@@ -370,12 +388,12 @@ async function stopRecording(page: Page): Promise<void> {
   const film = await fetch(`${engine.helper}/recording/stop?token=${recording}`, { method: "POST" });
   if (!film.ok) throw new Error("The recording was lost");
   const path = newFile("recording", shown.name);
-  await Bun.write(path, film);
+  await writeFile(path, film.body ?? "");
   tell(page, { saved: "recording", path });
 }
 
 async function keepDrawing(page: Page, png: Uint8Array): Promise<void> {
   const path = newFile("drawing", page.data.shown.name);
-  await Bun.write(path, png);
+  await writeFile(path, png);
   tell(page, { saved: "drawing", path });
 }

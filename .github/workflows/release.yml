@@ -1,0 +1,48 @@
+name: Release
+
+# A tag starts it: `npm version minor && git push --follow-tags`. npm needs no secret: the package names this file there
+# as the one that may publish it.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # Says to npm which workflow this is.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The tag is the version
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+      - run: bun install --frozen-lockfile
+      - run: npm pack
+      - name: Give it to npm
+        run: |
+          case $GITHUB_REF_NAME in *-*) tag=next ;; *) tag=latest ;; esac
+          package=$(jq -r '"\(.name)@\(.version)"' package.json)
+          if [ -n "$(npm view "$package" version 2> /dev/null)" ]; then echo "npm has $package already"; exit 0; fi
+          npm publish ./*.tgz --tag "$tag"
+      - name: Say it on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case $GITHUB_REF_NAME in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" ./*.tgz --verify-tag --generate-notes "$kind"

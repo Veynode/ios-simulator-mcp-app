@@ -1,0 +1,29 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # A release is checked in the same way first.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Its package is for a Mac only.
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .tool-versions
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: npm pack
+      - run: bun scripts/try.ts ./*.tgz

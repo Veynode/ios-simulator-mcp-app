@@ -1,27 +1,20 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { fileURLToPath } from "node:url";
 
 import { Engines } from "./server/engines";
 import { Screens } from "./server/screens";
 import { simulatorServer } from "./server/tools";
 
-/** An App's page is one HTML text: its host lets it load nothing from an address. */
-async function page(): Promise<string> {
-  const file = (name: string) => fileURLToPath(new URL(`page/${name}`, import.meta.url));
-  const { outputs } = await Bun.build({ entrypoints: [file("main.ts")], target: "browser", minify: true });
-  const [html, style, script] = await Promise.all([
-    Bun.file(file("page.html")).text(),
-    Bun.file(file("page.css")).text(),
-    outputs[0]!.text(),
-  ]);
-  // In a script this would end it. It stands in texts only, where a backslash changes nothing.
-  const inline = script.replaceAll(/<(?=\/script|!--)/gi, "\\x3c");
-  return html.replace("/* style */", () => style).replace("/* script */", () => inline);
-}
+/** The page, in the package: see scripts/build.ts. */
+declare const PAGE: string | undefined;
+
+const page = async () => (typeof PAGE === "string" ? PAGE : (await import("./page/build")).buildPage());
 
 const engines = new Engines();
 const screens = new Screens(engines);
 serveStdio(() => simulatorServer(engines, screens, page));
+
+// An error that nobody caught is about one page or one simulator, and does not end all the others.
+for (const event of ["uncaughtException", "unhandledRejection"]) process.on(event, (error) => console.error(error));
 
 let ending: Promise<void> | undefined;
 const end = () => {

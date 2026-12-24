@@ -4,6 +4,7 @@ import { z } from "zod";
 import { PORTS, type Said, type Simulator, type Simulators } from "../messages";
 import { Agent, STEP } from "./agent";
 import type { Engines } from "./engines";
+import { version } from "../../package.json";
 import logo from "./logo.svg" with { type: "text" };
 import type { Screens } from "./screens";
 import { pick, reconnect, simulators, start } from "./simctl";
@@ -42,7 +43,7 @@ function running(one: Simulator): Simulator {
 }
 
 export function simulatorServer(engines: Engines, screens: Screens, page: () => Promise<string>): McpServer {
-  const server = new McpServer({ name: "ios-simulator", title: "iOS simulator", version: "0.0.0", icons: [LOGO] });
+  const server = new McpServer({ name: "ios-simulator", title: "iOS simulator", version, icons: [LOGO] });
 
   server.registerResource("Simulator", PAGE, { mimeType: HTML }, async () => ({
     contents: [
@@ -131,7 +132,7 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
       _meta: forPage,
     },
     async (given) => {
-      const watch = screens.ticket(await mustRun(given.id));
+      const watch = await screens.ticket(await mustRun(given.id));
       current = given.id;
       return answer("Ready", watch);
     },

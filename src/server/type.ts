@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { KEY, keysFor, NAMED } from "./keyboard";
 import type { Link } from "./link";
 import { putOnClipboard } from "./simctl";
@@ -21,15 +23,15 @@ export async function type(id: string, link: Link, text: string): Promise<boolea
       ? await strike(link, together[0]!)
       : await link.press(...together);
     if (!isThere) return false;
-    await Bun.sleep(KEY_MS);
+    await sleep(KEY_MS);
   }
   return true;
 }
 
 /** Presses one of `NAMED`, after what was typed before it and before what comes next. */
 export async function strike(link: Link, usage: number): Promise<boolean> {
-  await Bun.sleep(NAMED_MS);
+  await sleep(NAMED_MS);
   const isThere = await link.press(usage);
-  await Bun.sleep(NAMED_MS);
+  await sleep(NAMED_MS);
   return isThere;
 }

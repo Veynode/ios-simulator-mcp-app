@@ -97,7 +97,7 @@ function open(address: string) {
 
 test("a ticket is good for one connection", async () => {
   const { screens } = setup();
-  const address = screens.ticket(SHOWN).address;
+  const address = (await screens.ticket(SHOWN)).address;
   const first = open(address);
   await first.picturesAre(1);
   const refused = Promise.withResolvers<void>();
@@ -109,7 +109,7 @@ test("a ticket is good for one connection", async () => {
 
 test("holds back the pictures a page has not caught up with, and loses none", async () => {
   const { screens } = setup();
-  const page = open(screens.ticket(SHOWN).address);
+  const page = open((await screens.ticket(SHOWN)).address);
   await page.picturesAre(8);
   await page.settled();
   expect(page.pictures.length).toBe(8);
@@ -126,7 +126,7 @@ test("holds back the pictures a page has not caught up with, and loses none", as
 
 test("lifts the finger of a page that goes, and does not watch any more", async () => {
   const { screens, touches, touchesAre, watching } = setup();
-  const page = open(screens.ticket(SHOWN).address);
+  const page = open((await screens.ticket(SHOWN)).address);
   await page.picturesAre(1);
   // The way to serve-sim may open a moment later than the pictures come: until then touches are left out.
   while (touches.length === 0) {
@@ -142,7 +142,7 @@ test("lifts the finger of a page that goes, and does not watch any more", async 
 
 test("goes on after a message that makes no sense, and after a simulator that does not start", async () => {
   const { screens, touches, touchesAre } = setup();
-  const page = open(screens.ticket(SHOWN).address);
+  const page = open((await screens.ticket(SHOWN)).address);
   await page.picturesAre(1);
   for (const wrong of ["{", "null", '{"do":"constructor"}']) page.socket.send(wrong);
   while (touches.length === 0) {
@@ -156,13 +156,13 @@ test("goes on after a message that makes no sense, and after a simulator that do
   const none = new Screens({ watch: () => Promise.reject(new Error("It does not start")) });
   closing.push(() => none.close());
   const closed = Promise.withResolvers<string>();
-  new WebSocket(none.ticket(SHOWN).address).addEventListener("close", ({ reason }) => closed.resolve(reason));
+  new WebSocket((await none.ticket(SHOWN)).address).addEventListener("close", ({ reason }) => closed.resolve(reason));
   expect(await closed.promise).toBe("It does not start");
 });
 
 test("a page that cannot connect here gets the same by way of its host", async () => {
   const { screens, touches, touchesAre, watching } = setup();
-  const { ticket } = screens.ticket(SHOWN);
+  const { ticket } = await screens.ticket(SHOWN);
   const pictures: number[] = [];
   const numbers: number[] = [];
   const take = ({ number, units }: Heard) => {

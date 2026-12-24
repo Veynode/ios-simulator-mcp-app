@@ -1,3 +1,7 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { text } from "node:stream/consumers";
+
 const TIMEOUT_MS = 20_000;
 
 /** What is worth reading of what a program said when it failed: `simctl` puts the numbers of its errors around it. */
@@ -10,16 +14,13 @@ export const reasonIn = (wrong: string): string =>
     .join(" ");
 
 /** Runs a program of the Mac or of Xcode, with fixed arguments and never through a shell. */
-export async function run(command: string[], timeout = TIMEOUT_MS, input?: string): Promise<string> {
-  const stdin = input === undefined ? "ignore" : new Blob([input]);
+export async function run(command: string[], timeout = TIMEOUT_MS, input = ""): Promise<string> {
   // Without this, `simctl pbcopy` takes a text for something else than UTF-8.
   const env = { ...process.env, LC_ALL: "en_US.UTF-8" };
-  const child = Bun.spawn(command, { env, stdin, stdout: "pipe", stderr: "pipe", timeout });
-  const [said, wrong, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
+  const child = spawn(command[0]!, command.slice(1), { env, timeout });
+  // It may end before it has read all of it.
+  child.stdin.on("error", () => {}).end(input);
+  const [[code], said, wrong] = await Promise.all([once(child, "close"), text(child.stdout), text(child.stderr)]);
   if (code !== 0) throw new Error(reasonIn(wrong) || `${command.slice(0, 3).join(" ")} did not work`);
   return said;
 }
