@@ -143,7 +143,7 @@ A release is a tag with the version of `package.json`:
 npm version minor && git push --follow-tags
 ```
 
-[release.yml](.github/workflows/release.yml) then checks and packs it, installs and starts what it has packed, and gives it to npm and to GitHub's releases.
+[release.yml](.github/workflows/release.yml) then checks and packs it, installs and starts what it has packed, and gives it to npm, to GitHub's releases and to the MCP Registry.
 
 ## Who makes it
 

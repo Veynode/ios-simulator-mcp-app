@@ -1,0 +1,43 @@
+name: Registry
+
+# Puts the version of package.json into the MCP Registry, once npm has it. A release does that by itself, and it can be
+# started by hand. No secret: the Registry sees that GitHub runs it for this organization.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Get mcp-publisher
+        env:
+          VERSION: v1.8.42
+          SHA256: f4d61a0bff64fb829bb9be5baaa09e9d1fa3f63ada3f25d2017ce3a4109ba694
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/publisher.tar.gz" "https://github.com/modelcontextprotocol/registry/releases/download/$VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/publisher.tar.gz" | sha256sum -c
+          tar xzf "$RUNNER_TEMP/publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+      - name: The version is that of the package
+        run: |
+          jq --arg v "$(jq -r .version package.json)" '.version = $v | .packages[].version = $v' server.json > "$RUNNER_TEMP/server.json"
+          cat "$RUNNER_TEMP/server.json"
+      # npm shows a new version only after some minutes.
+      - name: Wait for npm
+        timeout-minutes: 10
+        run: |
+          package=$(jq -r '"\(.name)@\(.version)"' package.json)
+          until [ -n "$(npm view "$package" version --prefer-online 2> /dev/null)" ]; do sleep 15; done
+      - name: Give it to the Registry
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish "$RUNNER_TEMP/server.json"

@@ -46,3 +46,11 @@ jobs:
         run: |
           case $GITHUB_REF_NAME in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
           gh release create "$GITHUB_REF_NAME" ./*.tgz --verify-tag --generate-notes "$kind"
+
+  registry:
+    needs: publish
+    if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/registry.yml
