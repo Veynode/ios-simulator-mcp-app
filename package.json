@@ -1,6 +1,7 @@
 {
   "name": "@veynode/ios-simulator-mcp-app",
   "version": "0.1.1",
+  "mcpName": "io.github.Veynode/ios-simulator-mcp-app",
   "description": "An MCP App with the iOS simulators of this Mac: see, touch, type, turn, record, and point out things to the agent",
   "keywords": [
     "mcp",

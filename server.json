@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Veynode/ios-simulator-mcp-app",
+  "title": "iOS Simulator",
+  "description": "See, touch and type into an iOS simulator beside a chat, and let the agent use it too.",
+  "websiteUrl": "https://veynode.com/mcp-apps",
+  "repository": {
+    "url": "https://github.com/Veynode/ios-simulator-mcp-app",
+    "source": "github"
+  },
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@veynode/ios-simulator-mcp-app",
+      "version": "0.1.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
