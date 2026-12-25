@@ -29,12 +29,10 @@ test("reads which way round the simulator's own screen is, and not another that 
 test("takes the simulator that is meant, and asks when that is not clear", () => {
   const one = (id: string, name: string, running: boolean) => ({ id, name, system: "iOS 27.3", running, folds: false });
   const all = [one("A", "iPhone 17", true), one("B", "iPhone 17e", true), one("C", "iPhone Air", false)];
-  expect(pick(all, "iphone 17E", undefined).id).toBe("B");
-  expect(pick(all, "C", "A").id).toBe("C");
-  expect(pick(all, undefined, "B").id).toBe("B");
-  // It was used last, and is off now.
-  expect(() => pick(all, undefined, "C")).toThrow("Say which one");
-  expect(pick(all.slice(1), undefined, undefined).id).toBe("B");
-  expect(() => pick(all, "iPhone 5", undefined)).toThrow("iPhone Air");
-  expect(() => pick([...all, one("D", "iPhone Air", false)], "iPhone Air", undefined)).toThrow("several");
+  expect(pick(all, "iphone 17E").id).toBe("B");
+  expect(pick(all, "C").id).toBe("C");
+  expect(() => pick(all, undefined)).toThrow("Say which one");
+  expect(pick(all.slice(1), undefined).id).toBe("B");
+  expect(() => pick(all, "iPhone 5")).toThrow("iPhone Air");
+  expect(() => pick([...all, one("D", "iPhone Air", false)], "iPhone Air")).toThrow("several");
 });

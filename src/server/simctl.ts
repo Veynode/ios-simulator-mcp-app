@@ -45,15 +45,17 @@ export function iosIn({ devices }: Listed): Simulator[] {
 export const simulators = async (): Promise<Simulator[]> =>
   iosIn(JSON.parse(await simctl("list", "devices", "--json")) as Listed);
 
-/** By its name or id, else the one used last, else the only one that runs. */
-export function pick(all: Simulator[], wanted: string | undefined, last: string | undefined): Simulator {
+/** By its name or id, else the only one that runs: with several, the one used last may be that of another chat. */
+export function pick(all: Simulator[], wanted: string | undefined): Simulator {
   const on = all.filter(({ running }) => running);
   if (wanted === undefined) {
-    const one = on.find(({ id }) => id === last) ?? (on.length === 1 ? on[0] : undefined);
-    if (one) return one;
+    const [one] = on;
+    if (one && on.length === 1) return one;
     const names = on.map(({ name, id }) => `${name} (${id})`).join(", ");
     throw new Error(
-      names ? `Say which one: ${names}` : "No simulator runs. The tool `simulator` with a device starts one",
+      names
+        ? `Several run, and some may be in use by others. Say which one with \`device\`: ${names}`
+        : "No simulator runs. The tool `simulator` with a device starts one",
     );
   }
   const same = all.filter(({ id, name }) => id === wanted.toUpperCase() || name.toLowerCase() === wanted.toLowerCase());

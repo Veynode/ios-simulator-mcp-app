@@ -18,7 +18,7 @@ const LOGO = {
 };
 
 const forPage = { ui: { visibility: ["app"] } };
-const device = z.string().optional().describe("Name or id. Without it: the one in use");
+const device = z.string().optional().describe("Name or id. Needed when several run");
 const picture = z.boolean().optional();
 const ticket = z.string();
 const count = z.int().min(0);
@@ -28,6 +28,19 @@ const answer = (text: string, told: object): CallToolResult => ({
   content: [{ type: "text", text }],
   structuredContent: { ...told },
 });
+
+/** What an agent reads before it has loaded any of the tools. */
+const INSTRUCTIONS = `iOS simulators, on a page that the person sees and can touch, and that you can use too. When \
+something is to be opened, tried or checked on an iPhone or iPad, use these tools, and not simctl with screenshots, a \
+script or the Simulator app.
+
+First call \`simulator\` with a \`device\`: it starts that one and shows it to the person. Without one it lists \
+those there are. Then \`act\` opens an app, a built .app or an address, taps, types and swipes, several steps in one \
+call, and answers with what is on the screen. \`look\` only looks.
+
+Name the same \`device\` in each call. Others may be using those that run: take one that is off, or make one with \
+\`xcrun simctl create\`, unless the person means one of them. \`simctl\` is for what these tools do not do: make or \
+delete a simulator, permissions, push messages, the status bar, logs.`;
 
 /** Only one that runs: serve-sim would start any other. */
 async function mustRun(wanted: string): Promise<Simulator> {
@@ -43,7 +56,10 @@ function running(one: Simulator): Simulator {
 }
 
 export function simulatorServer(engines: Engines, screens: Screens, page: () => Promise<string>): McpServer {
-  const server = new McpServer({ name: "ios-simulator", title: "iOS simulator", version, icons: [LOGO] });
+  const server = new McpServer(
+    { name: "ios-simulator", title: "iOS simulator", version, icons: [LOGO] },
+    { instructions: INSTRUCTIONS },
+  );
 
   server.registerResource("Simulator", PAGE, { mimeType: HTML }, async () => ({
     contents: [
@@ -60,9 +76,9 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
   /** The one that the person or the agent used last. */
   let current: string | undefined;
 
-  /** The one an agent means: by its name or id, else the one that is shown, else the only one that runs. */
+  /** The one an agent means: by its name or id, else the only one that runs. */
   async function meant(wanted: string | undefined): Promise<Simulator> {
-    const one = pick(await simulators(), wanted, current);
+    const one = pick(await simulators(), wanted);
     current = one.id;
     return one;
   }
@@ -72,19 +88,21 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
     {
       title: "Simulator",
       description:
-        "Shows the person an iOS simulator that they can use, starting it if it is off, and lists the simulators there are. To see and use it yourself: `look` and `act`.",
+        "Shows the person an iOS simulator (iPhone, iPad) beside the chat, starting it if it is off, and lists those there are. Call it first, with a device, whenever something is to be opened or tried on one. Then see and use it with `look` and `act`.",
       inputSchema: z.object({ device }),
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
     async (given) => {
+      let shown = current;
       if (given.device !== undefined) {
         const one = await meant(given.device);
+        shown = one.id;
         if (!one.running) await start(one.id);
       }
       const all = await simulators();
       const lines = all.map((one) => `${one.name} (${one.system}, ${one.id})${one.running ? ", running" : ""}`);
-      const told: Simulators = { simulators: all, shown: current };
+      const told: Simulators = { simulators: all, shown };
       return answer(lines.join("\n") || "There is no iOS simulator", told);
     },
   );
