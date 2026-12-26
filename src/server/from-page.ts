@@ -16,6 +16,7 @@ const FROM_PAGE: z.ZodType<FromPage> = z.union([
   z.strictObject({ turn: z.enum(["portrait", "landscape_left", "portrait_upside_down", "landscape_right"]) }),
   z.strictObject({ fold: z.enum(POSES) }),
   z.strictObject({ do: z.enum(DEEDS) }),
+  z.strictObject({ keep: z.string().max(4096) }),
   z.strictObject({ text: z.string().min(1).max(10_000) }),
   z.strictObject({ seen: whole }),
 ]);

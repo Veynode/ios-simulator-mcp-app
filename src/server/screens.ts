@@ -20,7 +20,7 @@ import {
 import { type Door, openDoor } from "./door";
 import type { Engine, Engines } from "./engines";
 import { Far } from "./far";
-import { newFile } from "./files";
+import { keep, newFile } from "./files";
 import { frameOf } from "./frame";
 import { fromText } from "./from-page";
 import { KEY, keysFor } from "./keyboard";
@@ -205,7 +205,13 @@ export class Screens {
       const starting = watching.then(({ engine }) => engine);
       // Who waits for it hears of that, but a frame that is kept needs none.
       starting.catch(() => {});
-      void frameOf(id, starting).then((frame) => frame && tell(page, { frame }), console.error);
+      void frameOf(id, starting).then(
+        (frame) => tell(page, { frame: frame ?? null }),
+        (error) => {
+          console.error(error);
+          tell(page, { frame: null });
+        },
+      );
       const { engine, leave } = await watching;
       left = leave;
       signal.throwIfAborted();
@@ -291,6 +297,7 @@ function hear(page: Page, said: FromPage): Promise<unknown> | void {
   else if ("turn" in said) link?.turn(said.turn);
   else if ("fold" in said) link?.say("fold", { pose: said.fold });
   else if ("text" in said) return (data.typing = data.typing.then(() => attempt(page, () => write(data, said.text))));
+  else if ("keep" in said) void attempt(page, async () => tell(page, { kept: await keep(said.keep) }));
   else void attempt(page, () => deeds[said.do](page));
 }
 
@@ -342,7 +349,7 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
     if (!engine) return;
     const path = newFile("screenshot", shown.name);
     await screenshot(shown.id, path, displayOf(await configOf(engine.helper)));
-    tell(page, { saved: "screenshot", path });
+    tell(page, { captured: "screenshot", path });
   },
   record: async (page) => {
     const { engine } = page.data;
@@ -418,11 +425,13 @@ async function stopRecording(page: Page): Promise<void> {
   if (!film.ok) throw new Error("The recording was lost");
   const path = newFile("recording", shown.name);
   await writeFile(path, film.body ?? "");
-  tell(page, { saved: "recording", path });
+  // Nobody is there to be asked.
+  if (page.data.gone.signal.aborted) await keep(path);
+  else tell(page, { captured: "recording", path });
 }
 
 async function keepDrawing(page: Page, png: Uint8Array): Promise<void> {
   const path = newFile("drawing", page.data.shown.name);
   await writeFile(path, png);
-  tell(page, { saved: "drawing", path });
+  tell(page, { captured: "drawing", path });
 }

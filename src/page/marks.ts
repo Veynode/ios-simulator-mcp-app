@@ -96,6 +96,22 @@ export class Drawing {
   }
 }
 
+/** So many pixels its longer side has. */
+const SMALL = 160;
+
+/** The screen as it is seen, small. */
+export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement, orientation: Orientation): void {
+  const angle = angleOf(orientation);
+  const scale = SMALL / Math.max(screen.width, screen.height);
+  const [width, height] = [screen.width * scale, screen.height * scale];
+  const isAcross = angle % 180 !== 0;
+  Object.assign(small, { width: isAcross ? height : width, height: isAcross ? width : height });
+  const pen = small.getContext("2d")!;
+  pen.translate(small.width / 2, small.height / 2);
+  pen.rotate((angle * Math.PI) / 180);
+  pen.drawImage(screen, -width / 2, -height / 2, width, height);
+}
+
 /** The smallest of those at a place: the others are around it. */
 export function elementAt(elements: Element[], { x, y }: Point): Element | undefined {
   const at = elements.filter((one) => x >= one.x && x <= one.x + one.width && y >= one.y && y <= one.y + one.height);

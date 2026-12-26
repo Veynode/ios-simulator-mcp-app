@@ -6,7 +6,9 @@
   --quiet: var(--color-text-secondary, light-dark(#71717a, #a1a1aa));
   --line: var(--color-border-primary, light-dark(#e4e4e7, #363636));
   --ring: var(--color-ring-primary, light-dark(#a1a1aa, #71717a));
+  --press: color-mix(in srgb, var(--text) 10%, transparent);
   --mark: #0a84ff;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
   color-scheme: light dark;
 }
 
@@ -75,99 +77,148 @@ svg {
   height: 16px;
 }
 
+/* One row: which simulator it is, what can be done with it, and its size. */
 header {
+  display: flex;
   flex: none;
-  padding: 0 8px 4px;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--line);
 }
 
 #menus,
-#choices,
 #zoom {
   display: flex;
+  flex: none;
   align-items: center;
+  gap: 2px;
 }
 
 #menus {
-  height: 36px;
-}
-
-#choices {
-  height: 34px;
-  justify-content: space-between;
-  gap: 12px;
+  margin-left: auto;
 }
 
 #menus button,
 #choice {
   min-width: 0;
-  height: 28px;
+  height: 30px;
   gap: 4px;
-  padding: 0 8px 0 12px;
+  padding: 0 8px 0 10px;
   border-radius: 8px;
 }
 
-#choice span {
+#choice {
+  font-weight: 600;
+}
+
+#choice :is(span, small) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* The name is worth more than the system. */
 #choice small {
-  flex: none;
+  flex-shrink: 100;
   margin-left: 2px;
   color: var(--quiet);
   font-size: 12px;
+  font-weight: 400;
 }
 
 header svg.chevron {
+  width: 14px;
+  height: 14px;
   color: var(--quiet);
+  transition: rotate 0.2s var(--ease);
+}
+
+header [aria-expanded="true"] svg.chevron {
+  rotate: 180deg;
 }
 
 #zoom {
-  flex: none;
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
 }
 
 #zoom button {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
 }
 
-/* A thin line between them. */
-#zoom button + button {
-  position: relative;
-  margin-left: 9px;
+:is(header, #tools) button {
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    opacity 0.15s,
+    scale 0.15s var(--ease);
 }
 
-#zoom button + button::before {
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: -5px;
-  width: 1px;
-  background: var(--line);
-  content: "";
+:is(header, #tools) button:not(:disabled):active {
+  scale: 0.94;
 }
 
-:is(#menus, #choices, #tools) button:not(:disabled):is(:hover, [aria-expanded="true"]),
-:is(#zoom, #tools) button[aria-pressed="true"] {
-  background: var(--soft);
+:is(header, #tools) button:is([aria-expanded="true"], [aria-pressed="true"]) {
+  background: var(--press);
+}
+
+/* A finger would leave it behind. */
+@media (hover: hover) {
+  :is(header, #tools) button:not(:disabled):hover {
+    background: var(--press);
+  }
+}
+
+/* The same is in the menu "View". */
+@media (max-width: 599px) {
+  #zoom,
+  #menus svg.chevron {
+    display: none;
+  }
+
+  #menus button {
+    padding: 0 9px;
+  }
 }
 
 [popover] {
   position: fixed;
   inset: auto;
   min-width: 200px;
-  max-width: calc(100vw - 16px);
   max-height: calc(100vh - 60px);
   padding: 5px;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: var(--border-radius-md, 10px);
+  border-radius: 12px;
   background: var(--back);
   color: inherit;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
+  opacity: 0;
+  scale: 0.96;
+  transition:
+    opacity 0.12s,
+    scale 0.12s,
+    overlay 0.12s allow-discrete,
+    display 0.12s allow-discrete;
+}
+
+[popover]:popover-open {
+  opacity: 1;
+  scale: 1;
+  transition-duration: 0.18s;
+  transition-timing-function: var(--ease);
+}
+
+@starting-style {
+  [popover]:popover-open {
+    opacity: 0;
+    scale: 0.96;
+  }
 }
 
 [role="menu"] button {
@@ -228,7 +279,19 @@ main {
   top: 50%;
   left: 50%;
   translate: -50% -50%;
-  transition: rotate 0.3s ease;
+  transition: opacity 0.25s;
+}
+
+/* The connection is gone, and this is the last that was seen. */
+#device[inert] {
+  opacity: 0.35;
+}
+
+@starting-style {
+  #device,
+  #words {
+    opacity: 0;
+  }
 }
 
 #device > *,
@@ -347,8 +410,26 @@ html[data-theme="dark"] :is(#body, .key) img {
   gap: 12px;
   max-width: 320px;
   padding: 16px;
+  border-radius: 14px;
+  background: var(--back);
   color: var(--quiet);
   text-align: center;
+  transition: opacity 0.25s;
+}
+
+#busy {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--line);
+  border-top-color: var(--quiet);
+  border-radius: 50%;
+  animation: busy 0.8s linear infinite;
+}
+
+@keyframes busy {
+  to {
+    rotate: 1turn;
+  }
 }
 
 #words button,
@@ -397,35 +478,125 @@ html[data-inline] footer {
   flex: 1 1 200px;
 }
 
-#toast {
+#over {
   position: absolute;
   bottom: 100%;
-  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  pointer-events: none;
+}
+
+#captured {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--back);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
+  white-space: nowrap;
+  pointer-events: auto;
+  transition:
+    opacity 0.25s,
+    translate 0.25s var(--ease);
+}
+
+@starting-style {
+  #captured {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+#captured canvas {
+  max-width: 56px;
+  max-height: 48px;
+  border-radius: 6px;
+}
+
+#captured p {
+  margin: 0 6px 0 4px;
+}
+
+#captured button {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--soft);
+}
+
+#captured #drop {
+  width: 32px;
+  padding: 0;
+  background: none;
+  color: var(--quiet);
+}
+
+@media (max-width: 429px) {
+  #captured {
+    font-size: 13px;
+  }
+
+  #captured p {
+    display: none;
+  }
+
+  #captured button {
+    padding: 0 8px;
+  }
+
+  #captured canvas {
+    max-width: 40px;
+  }
+}
+
+@media (max-width: 379px) {
+  #captured canvas {
+    display: none;
+  }
+}
+
+#toast {
+  max-width: 100%;
   padding: 7px 12px;
   border-radius: 9px;
   background: var(--text);
   color: var(--back);
   overflow-wrap: anywhere;
+  opacity: 0;
+  translate: 0 6px;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.2s,
+    translate 0.2s var(--ease),
+    visibility 0.2s;
 }
 
-#toast:empty {
-  display: none;
+#toast.on {
+  opacity: 1;
+  translate: 0 0;
+  visibility: visible;
 }
 
 #tools {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 4px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: light-dark(var(--back), color-mix(in srgb, var(--back), #000 30%));
+  max-width: 100%;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--soft);
 }
 
 #tools button {
-  min-width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 10px;
 }
 
 #tools button.words {
@@ -438,6 +609,20 @@ html[data-inline] footer {
 
 @media (pointer: coarse) {
   #tools button,
+  #captured button {
+    min-width: 40px;
+    height: 40px;
+  }
+
+  /* On a narrow phone they share the room there is. */
+  #tools button:not(.words) {
+    flex-shrink: 1;
+    width: 40px;
+    min-width: 0;
+  }
+
+  #menus button,
+  #choice,
   #zoom button {
     min-width: 36px;
     height: 36px;

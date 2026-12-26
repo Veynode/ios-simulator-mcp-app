@@ -10,6 +10,9 @@ const screen = one("#screen");
 
 /** So much is left free around the device. */
 const MARGIN = 12;
+/** So long it takes to turn or to grow: about as long as iOS needs to turn what is on the screen. */
+const MOVE = { duration: 380, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
+const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
 /** The sizes that the magnifying glasses go through: 1 is as many points as the device has. */
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
 const KEYS: Record<string, string> = {
@@ -42,6 +45,10 @@ export class Device {
 
   /** `pixels`: of the picture. */
   show(frame: Frame | undefined, pixels: { width: number; height: number }): void {
+    this.#move(() => this.#show(frame, pixels));
+  }
+
+  #show(frame: Frame | undefined, pixels: { width: number; height: number }): void {
     this.#frame = frame;
     // Xcode has a drawing of the Duo when it is closed, and none of its other screen.
     const isOther = frame !== undefined && !isOf(frame.screen, pixels);
@@ -84,20 +91,44 @@ export class Device {
     this.orientation = orientation;
     // The short way round, also from the last quarter to the first.
     const way = ((angleOf(orientation) - from + 540) % 360) - 180;
-    device.style.rotate = `${Number.parseFloat(device.style.rotate || "0") + way}deg`;
-    this.#fit();
+    this.#move(() => {
+      device.style.rotate = `${Number.parseFloat(device.style.rotate || "0") + way}deg`;
+      this.#fit();
+    });
   }
 
   set(zoom: Zoom | "in" | "out"): void {
     if (zoom === "in") this.zoom = STEPS.find((step) => step > this.#scale + 0.01) ?? STEPS.at(-1)!;
     else if (zoom === "out") this.zoom = STEPS.findLast((step) => step < this.#scale - 0.01) ?? STEPS[0]!;
     else this.zoom = zoom;
-    this.#fit();
+    this.#move(() => this.#fit());
   }
 
   frame(framed: boolean, pixels: { width: number; height: number }): void {
     this.framed = framed;
     this.show(this.#frame, pixels);
+  }
+
+  /** From how it is seen now, also in the middle of another move. What is in the middle of the view stays there. */
+  #move(change: () => void): void {
+    if (device.hidden) return change();
+    const { scale, rotate } = getComputedStyle(device);
+    const view = middleOf(main);
+    const before = middleOf(device);
+    for (const move of device.getAnimations()) if (move.id === "move") move.cancel();
+    change();
+    const grown = this.#scale / Number.parseFloat(scale);
+    const now = middleOf(device);
+    main.scrollBy({
+      left: now.x - view.x + (view.x - before.x) * grown,
+      top: now.y - view.y + (view.y - before.y) * grown,
+      behavior: "instant",
+    });
+    if (isCalm.matches) return;
+    const after = middleOf(device);
+    const translate = `calc(-50% + ${before.x - after.x}px) calc(-50% + ${before.y - after.y}px)`;
+    // It has no end of its own: that is the style, which may change on the way.
+    device.animate([{ scale, rotate, translate, offset: 0 }], { ...MOVE, id: "move" });
   }
 
   #fit(): void {
@@ -107,6 +138,8 @@ export class Device {
     const largest = Math.min((clientWidth - 2 * MARGIN) / width, (clientHeight - 2 * MARGIN) / height);
     this.#scale = this.zoom === "fit" ? Math.max(0.1, largest) : this.zoom;
     device.style.scale = String(this.#scale);
+    // While it turns, its corners reach out of the room, and that is nothing to scroll to.
+    main.style.overflow = this.zoom === "fit" ? "hidden" : "";
     room.style.width = `${width * this.#scale + 2 * MARGIN}px`;
     room.style.height = `${height * this.#scale + 2 * MARGIN}px`;
     this.#onZoom(this.zoom, this.#scale);
@@ -150,6 +183,11 @@ export class Device {
     });
     return key;
   }
+}
+
+function middleOf(element: HTMLElement): { x: number; y: number } {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return { x: left + width / 2, y: top + height / 2 };
 }
 
 /** Whether a picture is of this screen: as many pixels for a point across as down. */

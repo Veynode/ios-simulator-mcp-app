@@ -26,14 +26,21 @@ export function menu(button: HTMLButtonElement, items: () => Item[]): void {
   const rows = () => [...list.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
   list.addEventListener("beforetoggle", ({ newState }) => {
     button.ariaExpanded = String(newState === "open");
-    if (newState === "open") list.replaceChildren(...rowsOf(items(), () => list.hidePopover()));
+    if (newState !== "open") return;
+    list.replaceChildren(...rowsOf(items(), () => list.hidePopover()));
+    // Before it is seen, and so without its width: from the edge of the button that leaves it more room.
+    const { left, right, bottom } = button.getBoundingClientRect();
+    const isLeft = innerWidth - left >= right;
+    Object.assign(list.style, {
+      top: `${bottom + 4}px`,
+      left: isLeft ? `${left}px` : "auto",
+      right: isLeft ? "auto" : `${innerWidth - right}px`,
+      maxWidth: `${(isLeft ? innerWidth - left : right) - 8}px`,
+      transformOrigin: isLeft ? "top left" : "top right",
+    });
   });
   list.addEventListener("toggle", ({ newState }) => {
-    if (newState !== "open") return;
-    const { left, bottom } = button.getBoundingClientRect();
-    list.style.top = `${bottom + 4}px`;
-    list.style.left = `${Math.max(8, Math.min(left, innerWidth - list.offsetWidth - 8))}px`;
-    rows()[0]?.focus({ focusVisible: false });
+    if (newState === "open") rows()[0]?.focus({ focusVisible: false });
   });
   list.addEventListener("keydown", (event) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];

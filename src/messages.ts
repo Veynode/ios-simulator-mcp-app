@@ -85,6 +85,8 @@ export type FromPage =
   | { turn: Orientation }
   | { fold: Pose }
   | { do: Deed }
+  /** Puts what was captured, and is there, where the person finds it. */
+  | { keep: string }
   /** Typed on the keyboard of a phone, which has letters and no keys. `\b` takes the last one away. */
   | { text: string }
   /** The page is done with so many pictures more. The server sends only a few ahead of that. */
@@ -93,14 +95,18 @@ export type FromPage =
 export type ToPage =
   /** Touches do not reach the simulator until it is reconnected. */
   | { deaf: true }
-  | { frame: Frame }
+  /** Null: Xcode has no drawing of it. */
+  | { frame: Frame | null }
   | { orientation: Orientation }
   /** Only of one that folds. */
   | { pose: Pose }
   | { recording: boolean }
   /** What the simulator plays comes here. */
   | { sound: boolean }
-  | { saved: "screenshot" | "recording" | "drawing"; path: string }
+  /** A drawing, or what the person asked for and has not kept yet. */
+  | { captured: "screenshot" | "recording" | "drawing"; path: string }
+  /** It is where the person finds it. */
+  | { kept: string }
   | { elements: Element[]; app: string }
   | { failed: string };
 

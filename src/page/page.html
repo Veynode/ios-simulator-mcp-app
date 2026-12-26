@@ -11,11 +11,9 @@
   </head>
   <body>
     <header>
+      <button type="button" id="choice" aria-label="Device"></button>
       <nav id="menus" aria-label="Simulator"></nav>
-      <div id="choices">
-        <button type="button" id="choice" aria-label="Device"></button>
-        <div id="zoom" role="group" aria-label="Zoom"></div>
-      </div>
+      <div id="zoom" role="group" aria-label="Zoom"></div>
     </header>
     <main>
       <div id="room">
@@ -40,6 +38,7 @@
         <span id="label" hidden></span>
       </div>
       <div id="words" role="status">
+        <span id="busy" hidden></span>
         <p></p>
         <button type="button" hidden></button>
       </div>
@@ -49,7 +48,16 @@
         <p>Touches do not reach this simulator. To reconnect, its Home Screen restarts and its open apps close.</p>
         <button type="button">Reconnect touch</button>
       </div>
-      <div id="toast" role="status"></div>
+      <div id="over">
+        <div id="toast" role="status"></div>
+        <div id="captured" role="group" hidden>
+          <canvas aria-hidden="true"></canvas>
+          <p></p>
+          <button type="button" id="give">Add to the chat</button>
+          <button type="button" id="keep">Save to the Mac</button>
+          <button type="button" id="drop" aria-label="Close" title="Close"></button>
+        </div>
+      </div>
       <div id="tools" role="toolbar" aria-label="Tools"></div>
     </footer>
     <!-- Xcode's frames are nearly black. On a dark page they are lighter, and what is black in them stays so. -->

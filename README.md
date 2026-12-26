@@ -48,7 +48,7 @@ Then ask the agent to show you the simulator. [These programs](https://modelcont
 - **Touch**: tap, swipe and scroll on the screen, press the keys on the frame, and type once the screen has the focus. A swipe up from the lower edge leads home. Hold Option for two fingers, and Shift with it to move both, as in Apple's Simulator.
 - **Edit** and **Device** menus: undo, copy and paste with the Mac's clipboard, lock, Siri, rotate, light or dark, the on-screen keyboard, and how far an iPhone Duo is open.
 - **Sound** in the **Device** menu plays here what this one simulator plays. The Mac is silent about it meanwhile.
-- **Screenshot and recording**: they are saved on the desktop, named as Apple's Simulator names them, or in the folder that `SIMULATOR_FILES` names.
+- **Screenshot and recording**: what you took is shown small above the tools. Add it to the chat, so that the agent can look at it, or save it on the Mac: in Downloads, or in the folder that `SIMULATOR_FILES` names. What you do neither with stays in a temporary folder, which macOS clears.
 - **Pointer**: choose a button or a text on the screen, and the agent is told which one it is.
 - **Pencil**: draw on the screen, and the agent is told where the picture is.
 - **On a phone**, or on another computer, it works too, by way of the program that shows it. Two fingers are two fingers there, and **Type** brings up the phone's keyboard. Screenshots and recordings are saved on the Mac, and copy and paste use the Mac's clipboard; what the phone has copied is pasted with its own keyboard.
