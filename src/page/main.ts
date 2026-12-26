@@ -2,6 +2,7 @@ import {
   type Deed,
   type Element,
   type Frame,
+  type Missing,
   type Orientation,
   type Pose,
   POSES,
@@ -11,7 +12,7 @@ import {
   type Watch,
 } from "../messages";
 import { Device, type Zoom } from "./device";
-import { call, connect, note, notify } from "./host";
+import { call, connect, note, notify, putInChat } from "./host";
 import { type Icon, icon } from "./icons";
 import { listen, placeOf } from "./input";
 import { describe, Drawing, drawSmall, elementAt } from "./marks";
@@ -27,6 +28,8 @@ const LOOK_MS = 700;
 /** A connection that was lost is tried again this often, and so long after the last time. */
 const TRIES = 10;
 const TRY_MS = 1500;
+/** What is missing is looked for this often: an installation takes minutes. */
+const MISSING_MS = 5000;
 /** The first picture waits at most so long for the frame, which would else jump in around it. */
 const FRAME_MS = 2500;
 
@@ -34,7 +37,9 @@ const one = <Kind extends HTMLElement>(selector: string) => document.querySelect
 const root = document.documentElement;
 const canvas = one<HTMLCanvasElement>("#screen canvas");
 const words = one("#words");
-const again = one<HTMLButtonElement>("#words button");
+const again = one<HTMLButtonElement>("#again");
+/** Has the agent do something about it. */
+const help = one<HTMLButtonElement>("#help");
 const choice = one<HTMLButtonElement>("#choice");
 const reconnect = one<HTMLButtonElement>("#deaf button");
 const picked = one("#picked");
@@ -103,6 +108,7 @@ function tell(text: string, action?: string): void {
   one("#words p").textContent = text;
   again.hidden = action === undefined;
   again.textContent = action ?? "";
+  help.hidden = true;
   showTools();
 }
 
@@ -158,7 +164,7 @@ async function show(): Promise<void> {
     const wanted = chosen?.id ?? told.shown;
     chosen = simulators.find(({ id }) => id === wanted) ?? simulators.find(({ running }) => running);
     showChoice();
-    if (simulators.length === 0) return say("There is no iOS simulator. Xcode adds them.", "Look again");
+    if (told.missing) return sayMissing(told.missing);
     if (!chosen) return say("No iOS simulator is running. Choose one above to start it.", "Look again");
     if (!chosen.running) {
       wait(`Starting ${chosen.name}…`);
@@ -207,6 +213,27 @@ async function show(): Promise<void> {
   } catch (error) {
     if (mine === attempt) tryAgain(messageOf(error));
   }
+}
+
+/** What has to be installed first. It is looked for again and again, and shown once it is there. */
+function sayMissing({ what, ask: prompt }: Missing): void {
+  say(what, prompt === undefined ? undefined : "Look again");
+  help.hidden = prompt === undefined;
+  help.onclick = () => {
+    putInChat(prompt!).then(toast, (error) => toast(messageOf(error)));
+  };
+  if (prompt !== undefined) lookLater(what);
+}
+
+function lookLater(what: string): void {
+  const mine = attempt;
+  setTimeout(async () => {
+    if (mine !== attempt) return;
+    const told = await call<Simulators>("simulator").catch(() => undefined);
+    if (mine !== attempt) return;
+    if (!told || told.missing?.what === what) lookLater(what);
+    else void show();
+  }, MISSING_MS);
 }
 
 /** By itself, while a connection that was there may come back: a phone loses it whenever it sleeps. */

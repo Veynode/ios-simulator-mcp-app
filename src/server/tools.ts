@@ -6,6 +6,7 @@ import { Agent, STEP } from "./agent";
 import type { Engines } from "./engines";
 import { version } from "../../package.json";
 import logo from "./logo.svg" with { type: "text" };
+import { MissingError } from "./missing";
 import type { Screens } from "./screens";
 import { pick, reconnect, simulators, start } from "./simctl";
 
@@ -28,6 +29,15 @@ const answer = (text: string, told: object): CallToolResult => ({
   content: [{ type: "text", text }],
   structuredContent: { ...told },
 });
+
+/** Not as an error: a host may keep what else it tells from the page. */
+const orMissing =
+  <Given>(none: Simulators, tool: (given: Given) => Promise<CallToolResult>) =>
+  (given: Given): Promise<CallToolResult> =>
+    tool(given).catch((error: unknown) => {
+      if (!(error instanceof MissingError)) throw error;
+      return answer(error.message, { ...none, missing: error.missing });
+    });
 
 /** What an agent reads before it has loaded any of the tools. */
 const INSTRUCTIONS = `iOS simulators, on a page that the person sees and can touch, and that you can use too. When \
@@ -93,7 +103,7 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
-    async (given) => {
+    orMissing({ simulators: [] }, async (given) => {
       let shown = current;
       if (given.device !== undefined) {
         const one = await meant(given.device);
@@ -103,8 +113,8 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
       const all = await simulators();
       const lines = all.map((one) => `${one.name} (${one.system}, ${one.id})${one.running ? ", running" : ""}`);
       const told: Simulators = { simulators: all, shown };
-      return answer(lines.join("\n") || "There is no iOS simulator", told);
-    },
+      return answer(lines.join("\n"), told);
+    }),
   );
 
   const said = ({ text, picture, failed }: Awaited<ReturnType<Agent["act"]>>): CallToolResult => ({

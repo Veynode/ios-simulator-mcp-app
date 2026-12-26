@@ -58,3 +58,24 @@ export async function connect({ onContext, onEnd }: HostListener): Promise<void>
 /** The agent hears this with the person's next words. Each one takes the place of the last. */
 export const note = (text: string): Promise<unknown> =>
   request("ui/update-model-context", { content: [{ type: "text", text }] });
+
+/** Puts a text of the person's into the chat, or else on the clipboard. Answers what has become of it. */
+export async function putInChat(text: string): Promise<string> {
+  try {
+    const { isError } = ((await request("ui/message", { role: "user", content: [{ type: "text", text }] })) ??
+      {}) as ToolResult;
+    if (isError) throw new Error("It was not taken");
+    return "It is in the chat";
+  } catch {
+    // Not every program takes one. A frame may not use `navigator.clipboard`, but this works after a press.
+    const field = document.createElement("textarea");
+    field.value = text;
+    document.body.append(field);
+    field.select();
+    // oxlint-disable-next-line typescript/no-deprecated
+    const isCopied = document.execCommand("copy");
+    field.remove();
+    if (!isCopied) throw new Error("This program takes no text from here. Tell the agent what is missing");
+    return "Copied. Paste it into the chat";
+  }
+}

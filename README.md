@@ -11,7 +11,7 @@ An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that show
 
 ## Install
 
-It needs a Mac with Apple silicon, Xcode with a simulator, and [Node.js](https://nodejs.org) 22 or newer.
+It needs a Mac with Apple silicon, Xcode with a simulator, and [Node.js](https://nodejs.org) 22 or newer. If something of Xcode is missing, the App says what, and **Ask the agent to set it up** puts the request for it into the chat.
 
 [![Add to Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=ios-simulator&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkB2ZXlub2RlL2lvcy1zaW11bGF0b3ItbWNwLWFwcEBsYXRlc3QiXX0%3D) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install-0098FF)](https://insiders.vscode.dev/redirect/mcp/install?name=ios-simulator&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40veynode%2Fios-simulator-mcp-app%40latest%22%5D%7D)
 

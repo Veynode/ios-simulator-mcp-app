@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { Orientation, Simulator } from "../messages";
+import { noSimulator, whyNoSimctl } from "./missing";
 import { run } from "./run";
 
 type Listed = {
@@ -18,11 +19,17 @@ const INSTALL_MS = 120_000;
 const DEAF = "com.apple.coredevice.dtuhidd.active";
 
 const simctl = (...args: string[]) =>
-  run(["/usr/bin/xcrun", "simctl", ...args]).catch((error: Error) => {
-    // The Mac's own command says that it finds no tool of that name, and another system has no such command.
-    if (!/^xcrun: error|ENOENT/.test(error.message)) throw error;
-    throw new Error("iOS simulators come with Xcode, and it is not on this computer, or not chosen with xcode-select");
+  run(["/usr/bin/xcrun", "simctl", ...args]).catch(async (error: Error) => {
+    throw whyNoSimctl(error.message, await xcode(), process.platform === "darwin") ?? error;
   });
+
+/** Where Xcode is, whether it is chosen or not. A Mac may not have it in its index. */
+async function xcode(): Promise<string | undefined> {
+  const usual = "/Applications/Xcode.app";
+  if (existsSync(usual)) return usual;
+  const found = await run(["/usr/bin/mdfind", "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'"]).catch(() => "");
+  return found.split("\n").find((path) => existsSync(path));
+}
 
 /** The iPhones and iPads there are, as `simctl list --json` has them, those that run first. */
 export function iosIn({ devices }: Listed): Simulator[] {
@@ -42,8 +49,11 @@ export function iosIn({ devices }: Listed): Simulator[] {
   return all.toSorted((a, b) => Number(b.running) - Number(a.running));
 }
 
-export const simulators = async (): Promise<Simulator[]> =>
-  iosIn(JSON.parse(await simctl("list", "devices", "--json")) as Listed);
+export async function simulators(): Promise<Simulator[]> {
+  const all = iosIn(JSON.parse(await simctl("list", "devices", "--json")) as Listed);
+  if (all.length === 0) throw noSimulator();
+  return all;
+}
 
 /** By its name or id, else the only one that runs: with several, the one used last may be that of another chat. */
 export function pick(all: Simulator[], wanted: string | undefined): Simulator {

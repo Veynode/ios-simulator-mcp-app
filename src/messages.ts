@@ -2,7 +2,9 @@
 
 export type Simulator = { id: string; name: string; system: string; running: boolean; folds: boolean };
 /** What the tool `simulator` answers, those that run first. `shown`: the one that the agent or the page used last. */
-export type Simulators = { simulators: Simulator[]; shown?: string | undefined };
+export type Simulators = { simulators: Simulator[]; shown?: string | undefined; missing?: Missing | undefined };
+/** What this computer has not, without which nothing can be shown. `ask`: what the person can have the agent do. */
+export type Missing = { what: string; ask?: string | undefined };
 /**
  * What the tool `watch` answers: where the screen comes from. The ticket is good for one page, and only for a short
  * time: at the address, or else for the tools `hear` and `say`.
