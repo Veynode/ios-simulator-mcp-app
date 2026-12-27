@@ -10,6 +10,10 @@ export type HostListener = {
   onEnd: () => void;
 };
 
+/** With no answer for so long there will be none: a phone may lose one on the way, and nobody says so. */
+const ANSWER_MS = 30_000;
+export class LateError extends Error {}
+
 let last = 0;
 const waiting = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
 
@@ -24,9 +28,14 @@ const request = (method: string, params: Json) =>
 
 export const notify = (method: string, params: Json) => post({ method, params });
 
-/** Calls a tool of the App's own server. What went wrong is for the person to read. */
-export async function call<Result>(name: string, args: Json = {}): Promise<Result> {
-  const result = (await request("tools/call", { name, arguments: args })) as ToolResult;
+/** Calls a tool of the App's own server. What went wrong is for the person to read. `ms`: so long it may take. */
+export async function call<Result>(name: string, args: Json = {}, ms = ANSWER_MS): Promise<Result> {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<never>((_, reject) => {
+    late = setTimeout(() => reject(new LateError("The computer does not answer. It may be very busy")), ms);
+  });
+  const asked = request("tools/call", { name, arguments: args });
+  const result = (await Promise.race([asked, tooLate]).finally(() => clearTimeout(late))) as ToolResult;
   const words = (result.content ?? []).map(({ text = "" }) => text).join("\n");
   if (result.isError) throw new Error(words || "It did not work");
   return result.structuredContent as Result;

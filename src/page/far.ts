@@ -8,6 +8,9 @@ const BUNDLE_MS = 40;
 /** That pictures were seen waits so long for the next question to take it along. */
 const TELL_MS = 100;
 
+/** The server answers after 10 seconds, also when nothing is new. */
+const HEAR_MS = 20_000;
+
 /** One that was lost, and does not know yet that nobody is there any more. */
 let unsaid: string | undefined;
 
@@ -47,7 +50,7 @@ export function far(ticket: string, { onUnit, onNews, onEnd }: Hearer): Way {
   const ask = async () => {
     open++;
     try {
-      const heard = await call<Heard>("hear", { ticket, seen: owing() });
+      const heard = await call<Heard>("hear", { ticket, seen: owing() }, HEAR_MS);
       early.set(heard.number, heard);
     } catch (error) {
       return lost(error);

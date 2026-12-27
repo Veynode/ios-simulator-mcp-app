@@ -92,6 +92,18 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
   // A page that is opened anew would start it again.
   screens.onShutDown = (id) => (current = current === id ? undefined : current);
 
+  /** As they were the last time. */
+  let known: Simulator[] = [];
+  const list = async () => (known = await simulators());
+  /** For the page. A Mac that is busy needs seconds to list them, and a phone asks each time it is looked at again. */
+  async function listQuickly(wanted: string | undefined): Promise<Simulator[]> {
+    if (wanted === undefined || !engines.has(wanted)) return list();
+    if (!known.some(({ id, running }) => id === wanted && running)) return list();
+    const before = known;
+    list().catch(() => {});
+    return before;
+  }
+
   /** The one an agent means: by its name or id, else the only one that runs. */
   async function meant(wanted: string | undefined): Promise<Simulator> {
     const one = pick(await simulators(), wanted);
@@ -169,8 +181,8 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
     orMissing(
       { simulators: [] },
       async (given: { id?: string | undefined; framed?: string | undefined; longest?: number | undefined }) => {
-        const all = await simulators();
         const wanted = given.id ?? current;
+        const all = await listQuickly(wanted);
         const one = all.find(({ id }) => id === wanted) ?? all.find(({ running }) => running);
         const told: Opened = { simulators: all, shown: one?.id };
         if (!one?.running) return answer("", told);

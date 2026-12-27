@@ -17,7 +17,13 @@ const END_MS = 1500;
 type Child = ChildProcessWithoutNullStreams;
 /** Where serve-sim is: all of it, and what is about this one simulator. */
 export type Engine = { root: string; helper: string };
-type Running = { child: Promise<Child>; engine: Promise<Engine>; watchers: number; idle?: NodeJS.Timeout };
+type Running = {
+  child: Promise<Child>;
+  engine: Promise<Engine>;
+  watchers: number;
+  isReady?: boolean;
+  idle?: NodeJS.Timeout;
+};
 
 /** serve-sim, once for each simulator that is watched. */
 export class Engines {
@@ -39,6 +45,11 @@ export class Engines {
       leave();
       throw error;
     }
+  }
+
+  /** It is there already, and with it its simulator: it ends with that. */
+  has(id: string): boolean {
+    return this.#running.get(id)?.isReady ?? false;
   }
 
   /** Who watches it has to ask again. */
@@ -71,6 +82,7 @@ export class Engines {
     // Who watches hears of it.
     engine.then(
       async () => {
+        running.isReady = true;
         await ended(await child);
         await this.#drop(id, running);
       },

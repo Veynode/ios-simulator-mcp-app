@@ -82,14 +82,21 @@ export async function start(id: string): Promise<void> {
   await run(["/usr/bin/xcrun", "simctl", "bootstatus", id, "-b"], START_MS);
 }
 
+/** It stays the same, and a Mac that is busy needs seconds to say it. */
+const types = new Map<string, string>();
+
 /** Where Xcode keeps what it knows of this kind of device. */
 export async function typeOf(id: string): Promise<string | undefined> {
+  const known = types.get(id);
+  if (known !== undefined) return known;
   type Types = { devicetypes: { identifier: string; bundlePath: string }[] };
   const { devices, devicetypes } = JSON.parse(await simctl("list", "--json")) as Listed & Types;
   const own = Object.values(devices)
     .flat()
     .find(({ udid }) => udid === id);
-  return devicetypes.find(({ identifier }) => identifier === own?.deviceTypeIdentifier)?.bundlePath;
+  const type = devicetypes.find(({ identifier }) => identifier === own?.deviceTypeIdentifier)?.bundlePath;
+  if (type !== undefined) types.set(id, type);
+  return type;
 }
 
 /** Whether touches do not reach it. */
