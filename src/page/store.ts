@@ -14,8 +14,14 @@ export type Words = {
   ask?: string | undefined;
 };
 
-/** `small`: a `data:` address of what is seen of it. */
-export type Captured = { kind: "screenshot" | "recording"; path: string; of: string; small: string };
+/** `small`: a `data:` address of what is seen of it. `picture`: all of a screenshot, where the chat takes one. */
+export type Captured = {
+  kind: "screenshot" | "recording";
+  path: string;
+  of: string;
+  small: string;
+  picture?: Promise<Blob> | undefined;
+};
 
 /** What the rows around the device show. */
 export type State = {

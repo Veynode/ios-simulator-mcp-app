@@ -70,17 +70,8 @@ export class Drawing {
   }
 
   /** The screen with the lines on it, turned as it is seen. */
-  async picture(isFar: boolean): Promise<Blob> {
-    const { width, height } = this.#below;
-    const angle = angleOf(this.#orientation());
-    const isAcross = angle % 180 !== 0;
-    const whole = new OffscreenCanvas(isAcross ? height : width, isAcross ? width : height);
-    const pen = whole.getContext("2d")!;
-    pen.translate(whole.width / 2, whole.height / 2);
-    pen.rotate((angle * Math.PI) / 180);
-    for (const layer of [this.#below, this.#canvas]) pen.drawImage(layer, -width / 2, -height / 2, width, height);
-    // A phone would send a PNG of a photo for many seconds.
-    return whole.convertToBlob(isFar ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
+  picture(isFar: boolean): Promise<Blob> {
+    return pictureOf([this.#below, this.#canvas], this.#orientation(), isFar);
   }
 
   #draw(): void {
@@ -102,6 +93,20 @@ export class Drawing {
 
 /** So many pixels its longer side has. */
 const SMALL = 160;
+
+/** What is on them now as a file, turned as it is seen: the screen first, and what lies over it. */
+export async function pictureOf(layers: HTMLCanvasElement[], orientation: Orientation, isFar: boolean): Promise<Blob> {
+  const { width, height } = layers[0]!;
+  const angle = angleOf(orientation);
+  const isAcross = angle % 180 !== 0;
+  const whole = new OffscreenCanvas(isAcross ? height : width, isAcross ? width : height);
+  const pen = whole.getContext("2d")!;
+  pen.translate(whole.width / 2, whole.height / 2);
+  pen.rotate((angle * Math.PI) / 180);
+  for (const layer of layers) pen.drawImage(layer, -width / 2, -height / 2, width, height);
+  // A phone would send a PNG of a photo for many seconds.
+  return whole.convertToBlob(isFar ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
+}
 
 /** The screen as it is seen, small. */
 export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement, orientation: Orientation): void {

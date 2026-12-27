@@ -15,6 +15,7 @@ const ANSWER_MS = 30_000;
 export class LateError extends Error {}
 
 let last = 0;
+let isTakingPictures = false;
 const waiting = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
 
 // Whoever holds the frame gets it. Nothing here is a secret from them: they carry the tools' answers too.
@@ -55,11 +56,17 @@ export async function connect({ onContext, onEnd }: HostListener): Promise<void>
     if (data.method === "ui/resource-teardown") onEnd();
     if (data.id !== undefined) post({ id: data.id, result: {} });
   });
-  const { hostContext = {} } = (await request("ui/initialize", {
+  const {
+    hostContext = {},
+    hostCapabilities,
+    hostInfo,
+  } = (await request("ui/initialize", {
     protocolVersion: "2026-01-26",
     appInfo: { name: "iOS simulator", version: "0.0.0" },
     appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
-  })) as { hostContext?: Json };
+  })) as { hostContext?: Json; hostCapabilities?: { message?: Json }; hostInfo?: { name?: string } };
+  // Others send a message at once, and the person only wants to add something to theirs.
+  isTakingPictures = hostInfo?.name === "Veynode" && hostCapabilities?.message?.image !== undefined;
   onContext(hostContext);
   notify("ui/notifications/initialized", {});
 }
@@ -67,6 +74,22 @@ export async function connect({ onContext, onEnd }: HostListener): Promise<void>
 /** The agent hears this with the person's next words. Each one takes the place of the last. */
 export const note = (text: string): Promise<unknown> =>
   request("ui/update-model-context", { content: [{ type: "text", text }] });
+
+/** Whether `addPicture` works here. */
+export const takesPictures = (): boolean => isTakingPictures;
+
+/** Puts a picture beside what the person writes, for them to send with it. */
+export async function addPicture(picture: Blob): Promise<void> {
+  const address = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(new Error("The picture could not be read"));
+    reader.readAsDataURL(picture);
+  });
+  const content = [{ type: "image", data: address.slice(address.indexOf(",") + 1), mimeType: picture.type }];
+  const { isError } = ((await request("ui/message", { role: "user", content })) ?? {}) as ToolResult;
+  if (isError) throw new Error("The picture was not taken");
+}
 
 /** Puts a text of the person's into the chat, or else on the clipboard. Answers what has become of it. */
 export async function putInChat(text: string): Promise<string> {

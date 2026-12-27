@@ -12,9 +12,9 @@ import {
 import { toast } from "sonner";
 import { Aim } from "./aim";
 import { Device } from "./device";
-import { call, connect, LateError, note, notify, putInChat } from "./host";
+import { addPicture, call, connect, LateError, note, notify, putInChat, takesPictures } from "./host";
 import { listen, placeOf } from "./input";
-import { describe, Drawing, drawSmall, elementAt } from "./marks";
+import { describe, Drawing, drawSmall, elementAt, pictureOf } from "./marks";
 import { holdAt, typing } from "./typing";
 import { beFar, isFar, type Watching, watch } from "./screen";
 import { openPlayer, type Player } from "./sound";
@@ -337,14 +337,20 @@ function hear(news: ToPage): void {
 function offer(kind: Captured["kind"], path: string): void {
   const small = document.createElement("canvas");
   drawSmall(small, canvas, device.orientation);
-  set({ captured: { kind, path, of: nameOf(now().chosen), small: small.toDataURL() } });
+  const picture =
+    kind === "screenshot" && takesPictures() ? pictureOf([canvas], device.orientation, isFar()) : undefined;
+  // Whoever adds it to the chat hears of it.
+  picture?.catch(() => {});
+  set({ captured: { kind, path, of: nameOf(now().chosen), small: small.toDataURL(), picture } });
 }
 
 const nameOf = (simulator: Simulator | undefined) =>
   simulator ? `the iOS simulator ${simulator.name} (${simulator.system}, ${simulator.id})` : "the iOS simulator";
 
-function tellAgent(text: string): void {
-  note(text).then(
+const tellAgent = (text: string): void => add(note(text));
+
+function add(adding: Promise<unknown>): void {
+  adding.then(
     () => toast.success("Added to the chat"),
     (error) => toast.error(messageOf(error)),
   );
@@ -399,7 +405,8 @@ const actions: Actions = {
   give() {
     const { captured } = now();
     set({ captured: undefined });
-    if (captured) tellAgent(`The person made a ${captured.kind} of ${captured.of}. It is in ${captured.path}`);
+    if (captured?.picture) add(captured.picture.then(addPicture));
+    else if (captured) tellAgent(`The person made a ${captured.kind} of ${captured.of}. It is in ${captured.path}`);
   },
   keep() {
     if (!watching) return void toast.error("The simulator is not connected");
@@ -438,7 +445,8 @@ async function giveDrawing(): Promise<void> {
   const to = watching;
   const picture = drawing.picture(isFar());
   setMode("use");
-  to?.send(await picture);
+  if (takesPictures()) add(picture.then(addPicture));
+  else to?.send(await picture);
 }
 
 /** Marks an element, and says what it is. */
