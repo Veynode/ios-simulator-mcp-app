@@ -5,20 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Simulator</title>
-    <style>
-      /* style */
-    </style>
   </head>
   <body>
-    <header>
-      <button type="button" id="choice" aria-label="Device"></button>
-      <nav id="menus" aria-label="Simulator"></nav>
-      <div id="zoom" role="group" aria-label="Zoom"></div>
-    </header>
+    <header></header>
     <main>
       <div id="room">
         <div id="device" hidden>
-          <div id="body"></div>
           <div id="screen">
             <canvas role="img" tabindex="0"></canvas>
             <textarea
@@ -34,33 +26,14 @@
             <div class="dot" hidden></div>
             <div class="dot" hidden></div>
           </div>
+          <div id="body"></div>
         </div>
         <span id="label" hidden></span>
       </div>
-      <div id="words" role="status">
-        <span id="busy" hidden></span>
-        <p></p>
-        <button type="button" id="help" hidden>Ask the agent to set it up</button>
-        <button type="button" id="again" hidden></button>
-      </div>
+      <div id="words" role="status"></div>
     </main>
-    <footer>
-      <div id="deaf" hidden>
-        <p>Touches do not reach this simulator. To reconnect, its Home Screen restarts and its open apps close.</p>
-        <button type="button">Reconnect touch</button>
-      </div>
-      <div id="over">
-        <div id="toast" role="status"></div>
-        <div id="captured" role="group" hidden>
-          <canvas aria-hidden="true"></canvas>
-          <p></p>
-          <button type="button" id="give">Add to the chat</button>
-          <button type="button" id="keep">Save to the Mac</button>
-          <button type="button" id="drop" aria-label="Close" title="Close"></button>
-        </div>
-      </div>
-      <div id="tools" role="toolbar" aria-label="Tools"></div>
-    </footer>
+    <footer></footer>
+    <div id="rows"></div>
     <!-- Xcode's frames are nearly black. On a dark page they are lighter, and what is black in them stays so. -->
     <svg width="0" height="0" aria-hidden="true">
       <filter id="lighter" color-interpolation-filters="sRGB">
@@ -71,8 +44,28 @@
         </feComponentTransfer>
       </filter>
     </svg>
-    <script type="module">
-      /* script */
+    <!-- The styles, which have so many letters, and then the program: see build.ts. -->
+    <script id="packed" type="text/plain" data-style="/* style */">
+      /* packed */
+    </script>
+    <script>
+      (async ({ nonce }) => {
+        const packed = document.getElementById("packed");
+        const letters = atob(packed.textContent.trim());
+        packed.remove();
+        const bytes = new Uint8Array(letters.length);
+        for (let i = 0; i < bytes.length; i++) bytes[i] = letters.charCodeAt(i);
+        const whole = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+        const text = await new Response(whole).text();
+        const size = Number(packed.dataset.style);
+        const style = document.createElement("style");
+        const script = document.createElement("script");
+        Object.assign(style, { nonce, textContent: text.slice(0, size) });
+        Object.assign(script, { nonce, type: "module", textContent: text.slice(size) });
+        document.head.append(style, script);
+      })(document.currentScript).catch(() => {
+        document.getElementById("words").textContent = "This browser cannot show the screen.";
+      });
     </script>
   </body>
 </html>

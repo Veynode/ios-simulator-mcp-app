@@ -13,7 +13,7 @@ const given = new Set<string>();
  * Where a new file goes, named as Apple's Simulator names them. The agent can read it there, but macOS clears that
  * folder by and by: `keep` is for what the person wants to have.
  */
-export function newFile(kind: keyof typeof TITLES, device: string, now = new Date()): string {
+export function newFile(kind: keyof typeof TITLES, device: string, now = new Date(), end = ENDS[kind]): string {
   const folder = join(tmpdir(), "ios-simulator-captures");
   mkdirSync(folder, { recursive: true });
   const two = (number: number) => String(number).padStart(2, "0");
@@ -21,7 +21,7 @@ export function newFile(kind: keyof typeof TITLES, device: string, now = new Dat
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join(".");
   const name = `${TITLES[kind]} - ${device.replaceAll("/", "-")} - ${date} at ${time}`;
   for (let count = 1; ; count++) {
-    const path = join(folder, `${name}${count > 1 ? ` (${count})` : ""}.${ENDS[kind]}`);
+    const path = join(folder, `${name}${count > 1 ? ` (${count})` : ""}.${end}`);
     if (given.has(path) || existsSync(path)) continue;
     given.add(path);
     return path;

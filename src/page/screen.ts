@@ -4,6 +4,8 @@ import { type Hearer, near, type Way } from "./near";
 
 /** With more than so many waiting to be decoded, the server is to hold back. */
 const MOST_WAITING = 2;
+/** Pictures come in bundles. Of those within so long, less than one is shown, only the last is drawn. */
+const APART_MS = 12;
 
 type Listener = {
   /** The first picture is there, or one of another size. */
@@ -14,12 +16,21 @@ type Listener = {
   onEnd: (why: string, isLost: boolean) => void;
 };
 
-export type Watching = { send: (message: FromPage | Blob) => void; leave: () => void };
+export type Watching = {
+  send: (message: FromPage | Blob) => void;
+  /** While nobody looks, no more pictures come. All else goes on. */
+  rest: (isResting: boolean) => void;
+  leave: () => void;
+};
 
-/** The server is on another computer than this page, which stays so. */
-let isAway = false;
+/** The server is on another computer than this page, which stays so. It runs on none of these, and an iPad says Mac. */
+let isAway =
+  /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.userAgent.includes("Mac") && navigator.maxTouchPoints > 1);
 /** Only then the page costs somebody's data, and is on a device that may go to sleep. */
 export const isFar = () => isAway;
+/** Its host says so. */
+export const beFar = () => (isAway = true);
 
 /** Shows a simulator's screen on the canvas. */
 export function watch(
@@ -36,10 +47,12 @@ export function watch(
   };
   signal.addEventListener("abort", () => {
     way.leave();
+    clearTimeout(drawing);
+    held?.close();
     if (decoder.state !== "closed") decoder.close();
   });
 
-  const pen = canvas.getContext("2d")!;
+  const pen = canvas.getContext("2d", { alpha: false })!;
   let drawn = false;
   const draw = (picture: VideoFrame | ImageBitmap, width: number, height: number) => {
     const isOther = !drawn || canvas.width !== width || canvas.height !== height;
@@ -50,15 +63,38 @@ export function watch(
     if (isOther) onPicture();
   };
 
+  /** The newest, until it is time to draw it. */
+  let held: VideoFrame | undefined;
+  let drawing: ReturnType<typeof setTimeout> | undefined;
+  let last = -Infinity;
+  const drawHeld = () => {
+    drawing = undefined;
+    const frame = held;
+    held = undefined;
+    if (!frame) return;
+    last = performance.now();
+    draw(frame, frame.displayWidth, frame.displayHeight);
+  };
+  // Not with `requestAnimationFrame`: Safari halves that in a frame nobody has touched yet.
+  const drawSoon = (frame: VideoFrame) => {
+    held?.close();
+    held = frame;
+    const wait = last + APART_MS - performance.now();
+    if (wait > 0) return void (drawing ??= setTimeout(drawHeld, wait));
+    clearTimeout(drawing);
+    drawHeld();
+  };
+
   /** Pictures the server has not been told about. */
   let owed = 0;
+  let isResting = false;
   const settle = () => {
-    if (owed === 0 || decoder.decodeQueueSize > MOST_WAITING) return;
+    if (isResting || owed === 0 || decoder.decodeQueueSize > MOST_WAITING) return;
     way.seen(owed);
     owed = 0;
   };
   const decoder = new VideoDecoder({
-    output: (frame) => draw(frame, frame.displayWidth, frame.displayHeight),
+    output: drawSoon,
     error: (error) => end(error.message),
   });
   decoder.addEventListener("dequeue", settle);
@@ -105,5 +141,12 @@ export function watch(
   let way: Way;
   if (isAway) goRound();
   else way = near(address, hearer, goRound);
-  return { send: (message) => way.send(message), leave: () => stop.abort() };
+  return {
+    send: (message) => way.send(message),
+    rest: (nobodyLooks) => {
+      isResting = nobodyLooks;
+      settle();
+    },
+    leave: () => stop.abort(),
+  };
 }

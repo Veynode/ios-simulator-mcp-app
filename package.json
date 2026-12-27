@@ -23,6 +23,7 @@
   "bin": "dist/server/main.js",
   "files": [
     "dist",
+    "native/smaller",
     "native/sound"
   ],
   "engines": {
@@ -50,15 +51,27 @@
     "serve-sim": "0.1.50"
   },
   "devDependencies": {
+    "@base-ui/react": "^1.10.0",
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/server": "2.6.0",
     "@types/bun": "latest",
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
-    "lucide": "^1.96.0",
+    "bun-plugin-tailwind": "^0.1.2",
+    "class-variance-authority": "^0.7.1",
+    "cn": "^0.5.2",
+    "lucide-react": "^1.96.0",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "shadcn": "^4.24.1",
+    "sonner": "^2.0.8",
+    "tailwindcss": "^4.3.5",
+    "tw-animate-css": "^1.5.0",
     "typescript": "^7.1.2",
     "ws": "8.23.4",
     "zod": "^4.6.7"

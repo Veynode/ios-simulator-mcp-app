@@ -9,7 +9,7 @@ const SAY = { touch: 0x03, button: 0x04, fingers: 0x05, key: 0x06, turn: 0x07, k
 const HEAR = { config: 0x82, arrived: 0x84 } as const;
 
 /** By its numbers in USB's table. Held for so long it calls Siri. */
-const SIDE_KEY = { page: 0x0c, usage: 0x30 };
+export const SIDE_KEY = { page: 0x0c, usage: 0x30 };
 const HELD_MS = 1000;
 
 type Listener = {
@@ -59,6 +59,8 @@ export class Link {
   /** As serve-sim has it. */
   orientation: Orientation = "portrait";
   readonly #before: Uint8Array<ArrayBuffer>[] = [];
+  /** While one folds, serve-sim says all of it many times a second. */
+  #told: Orientation | undefined;
   /** Who waits to hear whether something arrived, by its number. */
   readonly #waiting = new Map<number, (arrived: boolean) => void>();
   #count = 0;
@@ -90,8 +92,7 @@ export class Link {
         const { orientation = "portrait", hingeDegrees } = JSON.parse(bytes.toString("utf8", 1)) as Config;
         this.orientation = orientation;
         this.#isInner = isInner(hingeDegrees);
-        onTurn(orientation);
-        // While it folds it says so many times a second.
+        if (orientation !== this.#told) onTurn((this.#told = orientation));
         const pose = hingeDegrees === undefined ? undefined : poseOf(hingeDegrees);
         if (pose !== undefined && pose !== this.#pose) onFold?.((this.#pose = pose));
         if (!folds || pose !== undefined) resolve();

@@ -8,6 +8,9 @@ const part = z.number();
 const whole = z.int32().min(0);
 const side = z.enum(["down", "up"]);
 
+/** Of the pictures that a page wants, their longer side. */
+export const LONGEST = z.int32().min(160).max(8192);
+
 const FROM_PAGE: z.ZodType<FromPage> = z.union([
   z.strictObject({ touch: phase, x: part, y: part, edge: z.enum(EDGE) }),
   z.strictObject({ fingers: phase, x1: part, y1: part, x2: part, y2: part }),
@@ -19,6 +22,7 @@ const FROM_PAGE: z.ZodType<FromPage> = z.union([
   z.strictObject({ keep: z.string().max(4096) }),
   z.strictObject({ text: z.string().min(1).max(10_000) }),
   z.strictObject({ seen: whole }),
+  z.strictObject({ longest: LONGEST }),
 ]);
 
 /** What a page says, or nothing if it is none of what it can say. */

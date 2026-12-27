@@ -1,136 +1,153 @@
 import {
-  type Deed,
   type Element,
   type Frame,
   type Missing,
+  type Opened,
   type Orientation,
-  type Pose,
-  POSES,
   type Simulator,
   type Simulators,
   type ToPage,
   type Watch,
 } from "../messages";
-import { Device, type Zoom } from "./device";
+import { toast } from "sonner";
+import { Aim } from "./aim";
+import { Device } from "./device";
 import { call, connect, note, notify, putInChat } from "./host";
-import { type Icon, icon } from "./icons";
 import { listen, placeOf } from "./input";
 import { describe, Drawing, drawSmall, elementAt } from "./marks";
-import { type Item, menu } from "./menu";
 import { holdAt, typing } from "./typing";
-import { isFar, type Watching, watch } from "./screen";
-import { canHear, openPlayer, type Player } from "./sound";
+import { beFar, isFar, type Watching, watch } from "./screen";
+import { openPlayer, type Player } from "./sound";
+import { type Actions, type Captured, now, set, type State, type Words } from "./store";
 import { turned } from "../turn";
+import { drawRows } from "./view/rows";
 
-const TOAST_MS = 4000;
 /** What is on the screen is asked again this long after an answer, while something of it is being chosen. */
 const LOOK_MS = 700;
 /** A connection that was lost is tried again this often, and so long after the last time. */
 const TRIES = 10;
 const TRY_MS = 1500;
+/** At once, but not again so soon after that. */
+const QUICK_MS = 5000;
+/** What the server says of one that ended as it should. */
+const SHUT_DOWN = "The simulator was shut down";
 /** What is missing is looked for this often: an installation takes minutes. */
 const MISSING_MS = 5000;
 /** The first picture waits at most so long for the frame, which would else jump in around it. */
 const FRAME_MS = 2500;
 
+/** The size is settled after this. */
+const ASK_MS = 300;
+/** Of the pictures that are asked for, the longer side: in such steps, and from so many pixels to so many. */
+const STEP = 160;
+const LEAST = 480;
+const MOST = 4096;
+/** So many pixels for a point: on a phone, held as it is, nobody sees more of a moving picture. */
+const DENSE = 2;
+
 const one = <Kind extends HTMLElement>(selector: string) => document.querySelector<Kind>(selector)!;
 const root = document.documentElement;
 const canvas = one<HTMLCanvasElement>("#screen canvas");
-const words = one("#words");
-const again = one<HTMLButtonElement>("#again");
-/** Has the agent do something about it. */
-const help = one<HTMLButtonElement>("#help");
-const choice = one<HTMLButtonElement>("#choice");
-const reconnect = one<HTMLButtonElement>("#deaf button");
+const box = one("#device");
 const picked = one("#picked");
 const field = one<HTMLTextAreaElement>("#screen textarea");
-/** Fingers and no pointer: such a device has a keyboard on its screen only. */
-const isTouched = matchMedia("(pointer: coarse)").matches;
-
-let simulators: Simulator[] = [];
-/** The one that is shown, or is to be. */
-let chosen: Simulator | undefined;
 let watching: Watching | undefined;
 let frame: Frame | undefined;
-let recording = false;
+/** It stays the same, and is large for a phone to load again. */
+let kept: { id: string; frame: Frame } | undefined;
+/** Of the simulator's screen, when its pictures are made smaller for this page. */
+let pixels: { width: number; height: number } | undefined;
 /** What the simulator plays is heard here. */
 let player: Player | undefined;
-/** Of one that folds. */
-let pose: Pose | undefined;
 /** Which attempt to show one this is: an answer to an earlier one is late. */
 let attempt = 0;
 /** Whose last picture is on the canvas. */
 let seen: string | undefined;
 /** How often a connection that was lost is still tried. */
 let tries = 0;
-/** What a press on the screen does. */
-let mode: "use" | "pick" | "draw" = "use";
+let triedAt = -Infinity;
+/** Only when the person wants to see it: not one that was shut down, because its page is scrolled into sight. */
+let mayStart = true;
+/** While something of the screen is being chosen, one question after the other. */
+let looking: ReturnType<typeof setTimeout> | undefined;
+let isAsking = false;
+let asking: ReturnType<typeof setTimeout> | undefined;
+/** The longer side of the screen as it is seen, and of the pictures that the server was asked for. */
+let longest: number | undefined;
+let asked = 0;
 let elements: { all: Element[]; app: string } = { all: [], app: "" };
 
 const send: Watching["send"] = (message) => watching?.send(message);
-const act = (deed: Deed) => send({ do: deed });
+const act: Actions["act"] = (deed) => send({ do: deed });
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // What is shown
 
-const device = new Device(send, showZoom);
+const device = new Device(send, (zoom, scale, seenLongest) => {
+  set({ zoom, scale });
+  longest = seenLongest;
+  clearTimeout(asking);
+  asking = setTimeout(askAnew, ASK_MS);
+});
+const aim = new Aim<Orientation>();
 const orientation = () => device.orientation;
 const drawing = new Drawing(one<HTMLCanvasElement>("#drawing"), canvas, orientation);
 const dots = document.querySelectorAll<HTMLElement>(".dot");
-listen(canvas, [dots[0]!, dots[1]!], send, orientation, () => mode === "use");
+listen(canvas, [dots[0]!, dots[1]!], send, orientation, () => now().mode === "use");
 typing(field, send, () => {
   root.toggleAttribute("data-typing", isTyping());
-  showTools();
+  set({ isTyping: isTyping() });
 });
 const isTyping = () => document.activeElement === field;
 // It stays while something in the simulator is touched, such as the next field.
 canvas.addEventListener("mousedown", (event) => isTyping() && event.preventDefault());
 
-/** In place of the device. `action`: what the person can do about it. */
-function say(text: string, action?: string): void {
-  one("#device").hidden = true;
+/** Pictures as large as the device is seen here: each pixel more is memory, battery and data of a phone. */
+function needed(): number {
+  // What is drawn on is given on, as sharp as it is there.
+  if (now().mode === "draw") return MOST;
+  const { clientWidth, clientHeight } = document.querySelector("main")!;
+  // Before the first one is seen: most are twice as high as they are wide.
+  const side = longest ?? Math.min(clientHeight, 2 * clientWidth);
+  const wanted = Math.ceil((side * Math.min(devicePixelRatio, DENSE)) / STEP) * STEP;
+  return Math.min(MOST, Math.max(LEAST, wanted));
+}
+
+function askAnew(): void {
+  if (!isFar() || !now().isSeen) return;
+  const next = needed();
+  // Each change costs a whole picture, so a little less is not worth it.
+  if (next <= asked && next > asked * 0.75) return;
+  asked = next;
+  send({ longest: next });
+}
+
+/** In place of the device. */
+function say(words: Words): void {
+  box.hidden = true;
   seen = undefined;
-  tell(text, action);
+  set({ words, isSeen: false });
 }
 
 /** While something is on its way. The last picture of the same simulator stays, but is faint. */
-function wait(text: string): void {
-  if (seen === undefined || seen !== chosen?.id) say(text);
-  one("#device").inert = true;
-  tell(text);
-  one("#busy").hidden = false;
-  showTools();
-}
-
-function tell(text: string, action?: string): void {
-  words.hidden = false;
-  one("#busy").hidden = true;
-  one("#words p").textContent = text;
-  again.hidden = action === undefined;
-  again.textContent = action ?? "";
-  help.hidden = true;
-  showTools();
-}
-
-let toasting: ReturnType<typeof setTimeout> | undefined;
-function toast(text: string): void {
-  const box = one("#toast");
-  box.textContent = text;
-  box.classList.add("on");
-  clearTimeout(toasting);
-  toasting = setTimeout(() => box.classList.remove("on"), TOAST_MS);
+function wait(title: string): void {
+  if (seen === undefined || seen !== now().chosen?.id) box.hidden = true;
+  box.inert = true;
+  set({ words: { kind: "busy", title }, isSeen: false });
 }
 
 function stop(): void {
   attempt++;
   watching?.leave();
   watching = undefined;
+  aim.forget();
+  clearTimeout(looking);
+  isAsking = false;
   frame = undefined;
-  recording = false;
+  pixels = undefined;
   silence();
-  pose = undefined;
   setMode("use");
-  one("#deaf").hidden = true;
+  set({ isConnected: false, recording: false, since: undefined, pose: undefined, isDeaf: false });
 }
 
 function listenIn(): void {
@@ -138,61 +155,73 @@ function listenIn(): void {
     act("no-sound");
     return silence();
   }
-  player = openPlayer((why) => {
+  player = openPlayer(isFar(), (why) => {
     act("no-sound");
     silence();
-    toast(why);
+    toast.error(why);
   });
+  set({ hears: true });
   act("sound");
 }
 
 function silence(): void {
   player?.close();
   player = undefined;
+  set({ hears: false });
 }
 
 /** Looks which simulators there are, and shows the one that was chosen, or else the first that runs. */
 async function show(): Promise<void> {
   stop();
   const mine = attempt;
-  if (typeof VideoDecoder === "undefined") return say("This browser cannot show the screen: it has no WebCodecs");
+  if (typeof VideoDecoder === "undefined") {
+    return say({ kind: "failed", title: "This browser cannot show the screen", text: "It has no WebCodecs." });
+  }
   wait("Connecting…");
   try {
-    const told = await call<Simulators>("simulator");
+    const told = await call<Opened>("open", { id: now().chosen?.id, framed: kept?.id, longest: (asked = needed()) });
     if (mine !== attempt) return;
-    ({ simulators } = told);
-    const wanted = chosen?.id ?? told.shown;
-    chosen = simulators.find(({ id }) => id === wanted) ?? simulators.find(({ running }) => running);
-    showChoice();
+    const { simulators } = told;
+    const chosen = simulators.find(({ id }) => id === told.shown);
+    set({ simulators, chosen });
     if (told.missing) return sayMissing(told.missing);
-    if (!chosen) return say("No iOS simulator is running. Choose one above to start it.", "Look again");
+    if (!chosen) {
+      const text = "Choose one, and it is started.";
+      return say({ kind: "off", title: "No iOS simulator is running", text, action: "Look again" });
+    }
     if (!chosen.running) {
+      if (!mayStart) return say({ kind: "off", title: SHUT_DOWN, action: "Start again" });
       wait(`Starting ${chosen.name}…`);
       await call("start", { id: chosen.id });
       if (mine !== attempt) return;
-      chosen.running = true;
+      const running = { ...chosen, running: true };
+      set({ chosen: running, simulators: simulators.map((one) => (one === chosen ? running : one)) });
     }
-    const way = await call<Watch>("watch", { id: chosen.id });
+    const framed = kept?.id === chosen.id;
+    const way = told.watch ?? (await call<Watch>("watch", { id: chosen.id, framed, longest: asked }));
     if (mine !== attempt) return;
     canvas.ariaLabel = `The screen of ${chosen.name}`;
     let isSeen = false;
-    let isFramed = false;
+    let isFramed = framed;
+    if (framed) frame = kept?.frame;
     let isCovered = true;
     const uncover = () => {
       if (mine !== attempt) return;
       isCovered = false;
-      seen = chosen?.id;
-      device.show(frame, canvas);
-      one("#device").hidden = false;
-      one("#device").inert = false;
-      words.hidden = true;
-      showTools();
+      seen = chosen.id;
+      device.show(frame, pixels ?? canvas);
+      box.hidden = false;
+      box.inert = false;
+      set({ words: undefined, isSeen: true });
     };
     watching = watch(way, canvas, {
       onPicture: () => {
         const isFirst = !isSeen;
         isSeen = true;
         tries = 0;
+        mayStart = false;
+        // It may have been out of sight all the while.
+        if (isFirst) see();
         if (isFramed || !isCovered) uncover();
         else if (isFirst) setTimeout(() => isCovered && uncover(), FRAME_MS);
       },
@@ -206,23 +235,26 @@ async function show(): Promise<void> {
       onEnd: (why, isLost) => {
         stop();
         if (isSeen) tries = isLost ? TRIES : 0;
+        if (isLost && (document.hidden || !isThere)) {
+          isAway = true;
+          return wait("Connecting…");
+        }
         if (isLost) tryAgain(why);
-        else say(why || "The simulator was shut down", "Start again");
+        else if (why && why !== SHUT_DOWN)
+          say({ kind: "failed", title: "The screen is gone", text: why, action: "Start again" });
+        else say({ kind: "off", title: SHUT_DOWN, action: "Start again" });
       },
     });
+    set({ isConnected: true });
   } catch (error) {
     if (mine === attempt) tryAgain(messageOf(error));
   }
 }
 
 /** What has to be installed first. It is looked for again and again, and shown once it is there. */
-function sayMissing({ what, ask: prompt }: Missing): void {
-  say(what, prompt === undefined ? undefined : "Look again");
-  help.hidden = prompt === undefined;
-  help.onclick = () => {
-    putInChat(prompt!).then(toast, (error) => toast(messageOf(error)));
-  };
-  if (prompt !== undefined) lookLater(what);
+function sayMissing({ what: text, ask }: Missing): void {
+  say({ kind: "missing", title: "Something is missing", text, ask, action: ask && "Look again" });
+  if (ask !== undefined) lookLater(text);
 }
 
 function lookLater(what: string): void {
@@ -236,256 +268,166 @@ function lookLater(what: string): void {
   }, MISSING_MS);
 }
 
+const sayFailed = (text: string) =>
+  say({ kind: "failed", title: "The simulator cannot be shown", text, action: "Try again" });
+
 /** By itself, while a connection that was there may come back: a phone loses it whenever it sleeps. */
 function tryAgain(why: string): void {
-  if (tries === 0) return say(why, "Try again");
+  if (tries === 0) return sayFailed(why);
   tries--;
   wait("Connecting…");
   const mine = attempt;
-  setTimeout(() => mine === attempt && void show(), TRY_MS);
+  const isQuick = performance.now() - triedAt > QUICK_MS;
+  if (isQuick) triedAt = performance.now();
+  setTimeout(() => mine === attempt && void show(), isQuick ? 0 : TRY_MS);
 }
 
 function hear(news: ToPage): void {
-  if ("deaf" in news) one("#deaf").hidden = false;
-  else if ("frame" in news) {
+  if ("deaf" in news) set({ isDeaf: true });
+  else if ("pixels" in news) {
+    ({ pixels } = news);
+    if (now().isSeen) device.show(frame, pixels);
+  } else if ("frame" in news) {
     frame = news.frame ?? undefined;
-    if (!one("#device").hidden && !one("#device").inert) device.show(frame, canvas);
+    const { chosen } = now();
+    if (frame && chosen) kept = { id: chosen.id, frame };
+    if (now().isSeen) device.show(frame, pixels ?? canvas);
   } else if ("orientation" in news) device.turn(news.orientation);
-  else if ("pose" in news) ({ pose } = news);
+  else if ("pose" in news) set({ pose: news.pose });
   else if ("recording" in news) {
-    ({ recording } = news);
-    showTools();
+    const { recording } = news;
+    set({ recording, since: recording && isAsked ? Date.now() : undefined });
+    isAsked = false;
   } else if ("sound" in news) {
     if (!news.sound) silence();
   } else if ("elements" in news) {
     elements = { all: news.elements, app: news.app };
     canvas.style.cursor = "";
-    if (mode === "pick") setTimeout(look, LOOK_MS);
+    set({ canPick: true });
+    isAsking = false;
+    clearTimeout(looking);
+    if (now().mode === "pick") looking = setTimeout(look, LOOK_MS);
   } else if ("failed" in news) {
-    toast(news.failed);
-    if (mode === "pick") setMode("use");
-  } else if ("kept" in news) toast(`Saved in ${news.kept.split("/").at(-2)} on the Mac`);
+    isAsked = false;
+    isAsking = false;
+    see();
+    toast.error(news.failed);
+    if (now().mode === "pick") setMode("use");
+  } else if ("kept" in news) toast.success(`Saved in ${news.kept.split("/").at(-2)} on the Mac`);
   else if (news.captured === "drawing")
-    tellAgent(`The person drew on a picture of the screen of ${nameOf(chosen)}. It is in ${news.path}`);
-  else offer(news.captured, news.path);
+    tellAgent(`The person drew on a picture of the screen of ${nameOf(now().chosen)}. It is in ${news.path}`);
+  else {
+    offer(news.captured, news.path);
+    // The recording was what kept a page that is out of sight.
+    see();
+  }
 }
 
-/** What was captured, for the person to say where it is to go. */
-let captured: { kind: "screenshot" | "recording"; path: string; of: string } | undefined;
-function offer(kind: "screenshot" | "recording", path: string): void {
-  captured = { kind, path, of: nameOf(chosen) };
-  one("#captured p").textContent = kind === "screenshot" ? "Screenshot" : "Recording";
-  drawSmall(one<HTMLCanvasElement>("#captured canvas"), canvas, device.orientation);
-  one("#captured").hidden = false;
+function offer(kind: Captured["kind"], path: string): void {
+  const small = document.createElement("canvas");
+  drawSmall(small, canvas, device.orientation);
+  set({ captured: { kind, path, of: nameOf(now().chosen), small: small.toDataURL() } });
 }
-
-function taken(): typeof captured {
-  const it = captured;
-  captured = undefined;
-  one("#captured").hidden = true;
-  return it;
-}
-one("#drop").append(icon("close"));
-one("#drop").addEventListener("click", taken);
-one("#keep").addEventListener("click", () => {
-  if (!watching) return toast("The simulator is not connected");
-  const it = taken();
-  if (it) send({ keep: it.path });
-});
-one("#give").addEventListener("click", () => {
-  const it = taken();
-  if (it) tellAgent(`The person made a ${it.kind} of ${it.of}. It is in ${it.path}`);
-});
 
 const nameOf = (simulator: Simulator | undefined) =>
   simulator ? `the iOS simulator ${simulator.name} (${simulator.system}, ${simulator.id})` : "the iOS simulator";
 
 function tellAgent(text: string): void {
   note(text).then(
-    () => toast("Added to the chat"),
-    (error) => toast(messageOf(error)),
+    () => toast.success("Added to the chat"),
+    (error) => toast.error(messageOf(error)),
   );
 }
 
-// The rows above
+// What the rows around it do
 
-function choose(simulator: Simulator): void {
-  if (simulator.id === chosen?.id && watching) return;
-  chosen = simulator;
-  void show();
-}
+/** The person began to record here, so that it is known since when. */
+let isAsked = false;
 
-function showChoice(): void {
-  const name = document.createElement("span");
-  name.textContent = chosen?.name ?? "Choose a simulator";
-  const system = document.createElement("small");
-  system.textContent = chosen?.system ?? "";
-  choice.replaceChildren(name, ...(chosen ? [system] : []), icon("chevron", "chevron"));
-}
-
-function turn(to: Orientation): void {
-  send({ turn: to });
-}
-
-const row = (label: string, run: () => void, more: Partial<Exclude<Item, "line">> = {}): Item => ({
-  label,
-  run,
-  disabled: !watching,
-  ...more,
-});
-const POSE = { closed: "Closed", book: "Half open", open: "Open" };
-const rowOfPose = (one: Pose) => row(POSE[one], () => send({ fold: one }), { checked: pose === one });
-const menus: Record<string, () => Item[]> = {
-  Edit: () => [
-    row("Undo", () => act("undo")),
-    row("Redo", () => act("redo")),
-    "line",
-    row("Copy", () => act("copy")),
-    row("Paste", () => act("paste")),
-    row("Select all", () => act("select-all")),
-  ],
-  Device: () => [
-    row("Home", () => act("home")),
-    row("Lock", () => act("lock")),
-    row("Siri", () => act("siri")),
-    "line",
-    row("Rotate left", () => turn(turned(device.orientation, -1))),
-    row("Rotate right", () => turn(turned(device.orientation, 1))),
-    ...(chosen?.folds ? ["line" as const, ...POSES.map(rowOfPose)] : []),
-    "line",
-    row("Light or dark", () => act("appearance")),
-    row("On-screen keyboard", () => act("keyboard")),
-    "line",
-    ...(canHear() ? [row("Sound", listenIn, { checked: player !== undefined }), "line" as const] : []),
-    row("Take a screenshot", () => act("screenshot")),
-    row(recording ? "Stop recording" : "Record the screen", record),
-  ],
-  View: () => [
-    row("Zoom in", () => device.set("in")),
-    row("Zoom out", () => device.set("out")),
-    row("Fit", () => device.set("fit"), { checked: device.zoom === "fit" }),
-    row("Actual size", () => device.set(1), { checked: device.zoom === 1 }),
-    "line",
-    row("Device frame", () => device.frame(!device.framed, canvas), { checked: device.framed }),
-  ],
+const actions: Actions = {
+  act,
+  choose(simulator) {
+    const { chosen, isConnected } = now();
+    if (simulator.id === chosen?.id && isConnected) return;
+    set({ chosen: simulator });
+    mayStart = true;
+    void show();
+  },
+  refresh() {
+    call<Simulators>("simulator").then(
+      ({ simulators }) => set({ simulators }),
+      () => {},
+    );
+  },
+  look() {
+    tries = 0;
+    mayStart = true;
+    void show();
+  },
+  ask(prompt) {
+    putInChat(prompt).then(toast.success, (error) => toast.error(messageOf(error)));
+  },
+  reconnect: () => void reconnect(),
+  rotate: (by) => send({ turn: aim.next(device.orientation, (from) => turned(from, by)) }),
+  fold: (pose) => send({ fold: pose }),
+  listen: listenIn,
+  record() {
+    isAsked = !now().recording;
+    act(isAsked ? "record" : "stop-recording");
+  },
+  zoom: (zoom) => device.set(zoom),
+  frame() {
+    device.frame(!device.framed, pixels ?? canvas);
+    set({ framed: device.framed });
+  },
+  type: () => (isTyping() ? field.blur() : field.focus({ preventScroll: true })),
+  mode: setMode,
+  undo: () => drawing.undo(),
+  clear: () => drawing.clear(),
+  giveDrawing: () => void giveDrawing(),
+  give() {
+    const { captured } = now();
+    set({ captured: undefined });
+    if (captured) tellAgent(`The person made a ${captured.kind} of ${captured.of}. It is in ${captured.path}`);
+  },
+  keep() {
+    if (!watching) return void toast.error("The simulator is not connected");
+    const { captured } = now();
+    set({ captured: undefined });
+    if (captured) send({ keep: captured.path });
+  },
+  drop: () => set({ captured: undefined }),
 };
-for (const [name, items] of Object.entries(menus)) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.append(name, icon("chevron", "chevron"));
-  one("#menus").append(button);
-  menu(button, items);
-}
-showChoice();
-menu(choice, () =>
-  simulators.map((simulator) => ({
-    label: simulator.name,
-    hint: simulator.running ? simulator.system : `${simulator.system}, off`,
-    checked: simulator.id === chosen?.id,
-    run: () => choose(simulator),
-  })),
-);
+drawRows(actions);
 
-function toolOf(name: Icon, label: string, run: () => void): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.title = label;
-  button.ariaLabel = label;
-  button.append(icon(name));
-  button.addEventListener("click", run);
-  return button;
-}
-
-const zooms = {
-  out: toolOf("out", "Zoom out", () => device.set("out")),
-  fit: toolOf("fit", "Fit", () => device.set("fit")),
-  actual: toolOf("actual", "Actual size", () => device.set(1)),
-  in: toolOf("in", "Zoom in", () => device.set("in")),
-};
-one("#zoom").append(...Object.values(zooms));
-function showZoom(zoom: Zoom, scale: number): void {
-  zooms.fit.ariaPressed = String(zoom === "fit");
-  zooms.actual.ariaPressed = String(zoom === 1);
-  zooms.fit.title = `Fit (${Math.round(scale * 100)}%)`;
-}
-showZoom("fit", 1);
-
-// The row below
-
-function record(): void {
-  act(recording ? "stop-recording" : "record");
-}
-
-function wordy(label: string, run: () => void): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "words";
-  button.append(label);
-  button.addEventListener("click", run);
-  return button;
-}
-
-const film = toolOf("video", "Record the screen", record);
-const pointer = toolOf("pointer", "Choose something on the screen for the chat", () =>
-  setMode(mode === "pick" ? "use" : "pick"),
-);
-const keys = toolOf("keyboard", "Type", () => (isTyping() ? field.blur() : field.focus({ preventScroll: true })));
-// Else the press would take the focus first.
-keys.addEventListener("mousedown", (event) => event.preventDefault());
-/** They stay the same buttons, so that they keep the focus and can change softly. */
-const tools = {
-  use: [
-    toolOf("home", "Home", () => act("home")),
-    ...(isTouched ? [keys] : []),
-    toolOf("turn", "Rotate", () => turn(turned(device.orientation, 1))),
-    toolOf("camera", "Take a screenshot", () => act("screenshot")),
-    film,
-    pointer,
-    toolOf("pencil", "Draw on the screen for the chat", () => setMode("draw")),
-  ],
-  draw: [
-    toolOf("undo", "Undo", () => drawing.undo()),
-    toolOf("clear", "Clear", () => drawing.clear()),
-    wordy("Cancel", () => setMode("use")),
-    wordy("Add to the chat", () => void giveDrawing()),
-  ],
-};
-one("#tools").append(...tools.use, ...tools.draw);
-
-function showTools(): void {
-  const isOff = one("#device").hidden === true || one("#device").inert;
-  for (const tool of tools.use) tool.hidden = mode === "draw";
-  for (const tool of tools.draw) tool.hidden = mode !== "draw";
-  for (const tool of [...tools.use, ...tools.draw]) tool.disabled = isOff;
-  pointer.ariaPressed = String(mode === "pick");
-  keys.ariaPressed = String(isTyping());
-  if (film.classList.contains("on") === recording) return;
-  film.classList.toggle("on", recording);
-  film.title = film.ariaLabel = recording ? "Stop recording" : "Record the screen";
-  film.replaceChildren(icon(recording ? "stop" : "video"));
-}
-
-function setMode(next: typeof mode): void {
-  if (mode === "draw") drawing.close();
-  mode = next;
+function setMode(mode: State["mode"]): void {
+  if (now().mode === "draw") drawing.close();
+  set({ mode, canPick: false });
   if (mode !== "use") field.blur();
   pick(undefined);
   // The first answer may take seconds, on an iPad that has only just started.
   canvas.style.cursor = mode === "pick" ? "progress" : "";
   elements = { all: [], app: "" };
+  askAnew();
   if (mode === "draw") drawing.open();
   if (mode === "pick") look();
-  showTools();
 }
 
 function look(): void {
-  if (mode === "pick") act("elements");
+  clearTimeout(looking);
+  if (now().mode !== "pick" || isAsking) return;
+  isAsking = true;
+  act("elements");
 }
 
 async function giveDrawing(): Promise<void> {
-  if (drawing.isEmpty) return toast("Draw something first");
-  send(await drawing.picture());
+  if (now().mode !== "draw") return;
+  if (drawing.isEmpty) return void toast.info("Draw something first");
+  // The mode ends at once: a second press would give it again, and another device may be shown before it is made.
+  const to = watching;
+  const picture = drawing.picture(isFar());
   setMode("use");
+  to?.send(await picture);
 }
 
 /** Marks an element, and says what it is. */
@@ -505,34 +447,32 @@ function pick(element: Element | undefined): void {
   label.style.left = `${Math.max(0, Math.min(box.left - room.left, room.width - label.offsetWidth))}px`;
 }
 canvas.addEventListener("pointermove", (event) => {
-  if (mode === "pick") pick(elementAt(elements.all, placeOf(canvas, event, orientation())));
+  if (now().mode === "pick") pick(elementAt(elements.all, placeOf(canvas, event, orientation())));
 });
 canvas.addEventListener("pointerleave", () => pick(undefined));
 canvas.addEventListener("click", (event) => {
-  if (mode !== "pick") return;
+  if (now().mode !== "pick") return;
   const element = elementAt(elements.all, placeOf(canvas, event, orientation()));
   if (!element) return;
   const app = elements.app && ` in the app ${elements.app}`;
-  tellAgent(`The person chose this${app} on the screen of ${nameOf(chosen)}: ${describe(element)}`);
+  tellAgent(`The person chose this${app} on the screen of ${nameOf(now().chosen)}: ${describe(element)}`);
   setMode("use");
 });
+const OPEN_MENU =
+  ":is([data-slot$=-menu-content], [data-slot=menubar-content], [data-slot=combobox-content])[data-open]";
 addEventListener(
   "keydown",
   (event: KeyboardEvent) => {
     // An open menu is closed first.
-    if (event.key !== "Escape" || mode === "use" || document.querySelector(":popover-open")) return;
+    if (event.key !== "Escape" || now().mode === "use" || document.querySelector(OPEN_MENU)) return;
     event.stopPropagation();
     setMode("use");
   },
   { capture: true },
 );
 
-again.addEventListener("click", () => {
-  tries = 0;
-  void show();
-});
-reconnect.addEventListener("click", async () => {
-  const id = chosen?.id;
+async function reconnect(): Promise<void> {
+  const id = now().chosen?.id;
   stop();
   const mine = attempt;
   wait("Reconnecting touch…");
@@ -540,9 +480,9 @@ reconnect.addEventListener("click", async () => {
     await call("reconnect", { id });
     if (mine === attempt) await show();
   } catch (error) {
-    if (mine === attempt) say(messageOf(error), "Try again");
+    if (mine === attempt) sayFailed(messageOf(error));
   }
-});
+}
 
 // The host
 
@@ -557,38 +497,63 @@ const see = () => {
   if (!isThere || (document.hidden && isFar())) {
     leaving = setTimeout(() => {
       // What is being recorded goes on, though nobody looks.
-      if (recording) return;
+      if (now().recording) return watching?.rest(true);
       isAway = true;
       stop();
     }, AWAY_MS);
-  } else if (isAway) {
-    isAway = false;
-    void ready.then(show);
+    return;
   }
+  watching?.rest(false);
+  if (!isAway) return;
+  isAway = false;
+  // On a phone the connection of whoever shows this is made anew at the same time.
+  tries = TRIES;
+  void ready.then(show);
 };
 new IntersectionObserver((looks) => {
   isThere = looks.at(-1)!.isIntersecting;
   see();
 }).observe(document.body);
 document.addEventListener("visibilitychange", see);
+addEventListener("online", () => {
+  if (!isFar() || document.hidden || !isThere || now().words?.kind !== "failed") return;
+  tries = TRIES;
+  void show();
+});
+
+function showTheme(theme: State["theme"]): void {
+  root.classList.toggle("dark", theme === "dark");
+  set({ theme });
+}
+// Until the host says which, and if it never does.
+const isDark = matchMedia("(prefers-color-scheme: dark)");
+const followSystem = () => showTheme(isDark.matches ? "dark" : "light");
+followSystem();
+isDark.addEventListener("change", followSystem);
 
 type Context = {
   "veynode/field-middle"?: number;
   theme?: string;
   displayMode?: string;
+  platform?: string;
   styles?: { variables?: Record<string, string> };
   safeAreaInsets?: Record<string, number>;
 };
 const ready = connect({
-  onContext: ({ theme, displayMode, styles, safeAreaInsets, "veynode/field-middle": middle }: Context) => {
+  onContext: ({ theme, platform, displayMode, styles, safeAreaInsets, "veynode/field-middle": middle }: Context) => {
     if (middle !== undefined) holdAt(middle);
-    if (theme) {
-      root.style.colorScheme = theme;
-      root.dataset.theme = theme;
+    if (platform === "mobile") beFar();
+    if (theme) root.style.colorScheme = theme;
+    if (theme === "light" || theme === "dark") {
+      isDark.removeEventListener("change", followSystem);
+      showTheme(theme);
     }
     for (const [name, value] of Object.entries(styles?.variables ?? {})) root.style.setProperty(name, value);
     if (safeAreaInsets?.bottom !== undefined) root.style.setProperty("--bottom", `${safeAreaInsets.bottom}px`);
-    if (displayMode !== undefined) root.toggleAttribute("data-inline", displayMode === "inline");
+    if (displayMode !== undefined) {
+      root.toggleAttribute("data-inline", displayMode === "inline");
+      set({ isInline: displayMode === "inline" });
+    }
   },
   onEnd: stop,
 });

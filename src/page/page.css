@@ -1,38 +1,108 @@
-/* The colours are the host's (MCP Apps, `styles.variables`). Those here are for one that gives none. */
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@source "./view";
+@source "./components";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+/* The colours are the host's (MCP Apps, `styles.variables`). Those of shadcn/ui are for one that gives none. */
 :root {
-  --back: var(--color-background-primary, light-dark(#fff, #1a1a1a));
-  --soft: var(--color-background-secondary, light-dark(#f4f4f5, #2a2a2a));
-  --text: var(--color-text-primary, light-dark(#18181b, #fafafa));
-  --quiet: var(--color-text-secondary, light-dark(#71717a, #a1a1aa));
-  --line: var(--color-border-primary, light-dark(#e4e4e7, #363636));
-  --ring: var(--color-ring-primary, light-dark(#a1a1aa, #71717a));
-  --press: color-mix(in srgb, var(--text) 10%, transparent);
+  --background: var(--color-background-primary, oklch(1 0 0));
+  --foreground: var(--color-text-primary, oklch(0.145 0 0));
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --primary: var(--color-background-inverse, oklch(0.205 0 0));
+  --primary-foreground: var(--color-text-inverse, oklch(0.985 0 0));
+  --secondary: var(--color-background-tertiary, oklch(0.97 0 0));
+  --secondary-foreground: var(--foreground);
+  --muted: var(--color-background-secondary, oklch(0.97 0 0));
+  --muted-foreground: var(--color-text-secondary, oklch(0.556 0 0));
+  --accent: var(--muted);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--color-text-danger, oklch(0.577 0.245 27.325));
+  --border: var(--color-border-primary, oklch(0.922 0 0));
+  --input: var(--border);
+  --ring: var(--color-ring-primary, oklch(0.708 0 0));
+  --radius: 0.625rem;
   --mark: #0a84ff;
-  --ease: cubic-bezier(0.32, 0.72, 0, 1);
-  color-scheme: light dark;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
+.dark {
+  --background: var(--color-background-primary, oklch(0.145 0 0));
+  --foreground: var(--color-text-primary, oklch(0.985 0 0));
+  --card: var(--color-background-primary, oklch(0.205 0 0));
+  --popover: var(--color-background-primary, oklch(0.205 0 0));
+  --primary: var(--color-background-inverse, oklch(0.922 0 0));
+  --primary-foreground: var(--color-text-inverse, oklch(0.205 0 0));
+  --secondary: var(--color-background-tertiary, oklch(0.269 0 0));
+  --muted: var(--color-background-secondary, oklch(0.269 0 0));
+  --muted-foreground: var(--color-text-secondary, oklch(0.708 0 0));
+  --destructive: var(--color-text-danger, oklch(0.704 0.191 22.216));
+  --border: var(--color-border-primary, oklch(1 0 0 / 10%));
+  --input: var(--color-border-primary, oklch(1 0 0 / 15%));
+  --ring: var(--color-ring-primary, oklch(0.556 0 0));
 }
 
-[hidden] {
-  display: none !important;
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html,
+  body {
+    @apply h-full;
+  }
+
+  body {
+    @apply flex flex-col overflow-hidden bg-background font-sans text-sm text-foreground antialiased;
+  }
+
+  header {
+    @apply flex h-12 flex-none items-center gap-2 border-b px-2 pointer-coarse:h-13;
+  }
+
+  /* The host's insets, set by the script: something of its own may lie over the foot. */
+  footer {
+    @apply relative flex flex-none flex-col items-center gap-2 px-3 pt-2 pb-[max(1rem,var(--bottom,0px))];
+  }
 }
 
-html,
-body {
-  height: 100%;
-}
-
-body {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--back);
-  color: var(--text);
-  font: 14px/1.4 var(--font-sans, system-ui, sans-serif);
+/* What a finger is to hit is larger. */
+@media (pointer: coarse) {
+  :is([data-slot^="dropdown-menu-"], [data-slot^="menubar-"], [data-slot="combobox-item"]):is(
+    [role^="menuitem"],
+    [role="option"]
+  ) {
+    min-height: 2.75rem;
+  }
 }
 
 /* In a conversation it has no height of its own, so it says one, and shows the device alone. */
@@ -41,222 +111,17 @@ html[data-inline] body {
   height: 480px;
 }
 
-html[data-inline] :is(header, #tools) {
+html[data-inline] header {
   display: none;
+}
+
+html[data-inline] footer {
+  padding: 0;
 }
 
 /* A phone's keyboard leaves little room for the device. */
 html[data-typing] header {
   display: none;
-}
-
-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-}
-
-button:disabled {
-  opacity: 0.4;
-}
-
-:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-
-svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-
-/* One row: which simulator it is, what can be done with it, and its size. */
-header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 44px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--line);
-}
-
-#menus,
-#zoom {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-}
-
-#menus {
-  margin-left: auto;
-}
-
-#menus button,
-#choice {
-  min-width: 0;
-  height: 30px;
-  gap: 4px;
-  padding: 0 8px 0 10px;
-  border-radius: 8px;
-}
-
-#choice {
-  font-weight: 600;
-}
-
-#choice :is(span, small) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The name is worth more than the system. */
-#choice small {
-  flex-shrink: 100;
-  margin-left: 2px;
-  color: var(--quiet);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-header svg.chevron {
-  width: 14px;
-  height: 14px;
-  color: var(--quiet);
-  transition: rotate 0.2s var(--ease);
-}
-
-header [aria-expanded="true"] svg.chevron {
-  rotate: 180deg;
-}
-
-#zoom {
-  margin-left: 4px;
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
-}
-
-#zoom button {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-}
-
-:is(header, #tools) button {
-  transition:
-    background-color 0.15s,
-    color 0.15s,
-    opacity 0.15s,
-    scale 0.15s var(--ease);
-}
-
-:is(header, #tools) button:not(:disabled):active {
-  scale: 0.94;
-}
-
-:is(header, #tools) button:is([aria-expanded="true"], [aria-pressed="true"]) {
-  background: var(--press);
-}
-
-/* A finger would leave it behind. */
-@media (hover: hover) {
-  :is(header, #tools) button:not(:disabled):hover {
-    background: var(--press);
-  }
-}
-
-/* The same is in the menu "View". */
-@media (max-width: 599px) {
-  #zoom,
-  #menus svg.chevron {
-    display: none;
-  }
-
-  #menus button {
-    padding: 0 9px;
-  }
-}
-
-[popover] {
-  position: fixed;
-  inset: auto;
-  min-width: 200px;
-  max-height: calc(100vh - 60px);
-  padding: 5px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--back);
-  color: inherit;
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
-  opacity: 0;
-  scale: 0.96;
-  transition:
-    opacity 0.12s,
-    scale 0.12s,
-    overlay 0.12s allow-discrete,
-    display 0.12s allow-discrete;
-}
-
-[popover]:popover-open {
-  opacity: 1;
-  scale: 1;
-  transition-duration: 0.18s;
-  transition-timing-function: var(--ease);
-}
-
-@starting-style {
-  [popover]:popover-open {
-    opacity: 0;
-    scale: 0.96;
-  }
-}
-
-[role="menu"] button {
-  display: flex;
-  width: 100%;
-  min-height: 30px;
-  justify-content: flex-start;
-  padding: 0 10px;
-  border-radius: 6px;
-  text-align: left;
-}
-
-[role="menu"] button:not(:disabled):is(:hover, :focus-visible) {
-  outline: none;
-  background: var(--soft);
-}
-
-[role="menu"] button svg {
-  width: 14px;
-  height: 14px;
-}
-
-[role="menu"] button svg.off {
-  visibility: hidden;
-}
-
-[role="menu"] :is(kbd, small) {
-  margin-left: auto;
-  padding-left: 24px;
-  color: var(--quiet);
-  font: inherit;
-  font-size: 13px;
-}
-
-[role="menu"] hr {
-  margin: 5px 8px;
-  border: 0;
-  border-top: 1px solid var(--line);
 }
 
 /* It scrolls once the device is larger than the room for it. */
@@ -288,8 +153,7 @@ main {
 }
 
 @starting-style {
-  #device,
-  #words {
+  #device {
     opacity: 0;
   }
 }
@@ -304,18 +168,14 @@ main {
   pointer-events: none;
 }
 
-#body img,
+#body canvas,
 .key img {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-#body img {
-  position: absolute;
-}
-
-html[data-theme="dark"] :is(#body, .key) img {
+html.dark :is(#body canvas, .key img) {
   filter: url("#lighter");
 }
 
@@ -339,7 +199,6 @@ html[data-theme="dark"] :is(#body, .key) img {
 #screen {
   overflow: hidden;
   background: #000;
-  mask-size: 100% 100%;
 }
 
 #screen > canvas {
@@ -405,237 +264,12 @@ html[data-theme="dark"] :is(#body, .key) img {
 
 #words {
   position: absolute;
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  max-width: 320px;
-  padding: 16px;
-  border-radius: 14px;
-  background: var(--back);
-  color: var(--quiet);
-  text-align: center;
-  transition: opacity 0.25s;
-}
-
-#busy {
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--line);
-  border-top-color: var(--quiet);
-  border-radius: 50%;
-  animation: busy 0.8s linear infinite;
-}
-
-@keyframes busy {
-  to {
-    rotate: 1turn;
-  }
-}
-
-#words button,
-#deaf button {
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--back);
-  color: var(--text);
-  font-weight: 500;
-}
-
-:is(#words, #deaf) button:hover {
-  background: var(--soft);
-}
-
-/* The host's insets, set by the script: something of its own may lie over the foot. */
-footer {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px max(16px, var(--bottom, 0px));
-}
-
-html[data-inline] footer {
-  padding: 0;
-}
-
-#deaf {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 8px 12px;
-  max-width: 480px;
-  padding: 10px 12px;
-  border-radius: var(--border-radius-md, 10px);
-  background: var(--soft);
-}
-
-#deaf p {
-  flex: 1 1 200px;
-}
-
-#over {
-  position: absolute;
-  bottom: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 16px);
-  pointer-events: none;
-}
-
-#captured {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--back);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
-  white-space: nowrap;
-  pointer-events: auto;
-  transition:
-    opacity 0.25s,
-    translate 0.25s var(--ease);
-}
-
-@starting-style {
-  #captured {
-    opacity: 0;
-    translate: 0 10px;
-  }
-}
-
-#captured canvas {
-  max-width: 56px;
-  max-height: 48px;
-  border-radius: 6px;
-}
-
-#captured p {
-  margin: 0 6px 0 4px;
-}
-
-#captured button {
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 9px;
-  background: var(--soft);
-}
-
-#captured #drop {
-  width: 32px;
-  padding: 0;
-  background: none;
-  color: var(--quiet);
-}
-
-@media (max-width: 429px) {
-  #captured {
-    font-size: 13px;
-  }
-
-  #captured p {
-    display: none;
-  }
-
-  #captured button {
-    padding: 0 8px;
-  }
-
-  #captured canvas {
-    max-width: 40px;
-  }
-}
-
-@media (max-width: 379px) {
-  #captured canvas {
-    display: none;
-  }
-}
-
-#toast {
-  max-width: 100%;
-  padding: 7px 12px;
-  border-radius: 9px;
-  background: var(--text);
-  color: var(--back);
-  overflow-wrap: anywhere;
-  opacity: 0;
-  translate: 0 6px;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    opacity 0.2s,
-    translate 0.2s var(--ease),
-    visibility 0.2s;
-}
-
-#toast.on {
-  opacity: 1;
-  translate: 0 0;
-  visibility: visible;
-}
-
-#tools {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 4px;
-  border-radius: 14px;
-  background: var(--soft);
-}
-
-#tools button {
-  min-width: 32px;
-  height: 32px;
-  border-radius: 10px;
-}
-
-#tools button.words {
-  padding: 0 10px;
-}
-
-#tools button.on {
-  color: #ff453a;
-}
-
-@media (pointer: coarse) {
-  #tools button,
-  #captured button {
-    min-width: 40px;
-    height: 40px;
-  }
-
-  /* On a narrow phone they share the room there is. */
-  #tools button:not(.words) {
-    flex-shrink: 1;
-    width: 40px;
-    min-width: 0;
-  }
-
-  #menus button,
-  #choice,
-  #zoom button {
-    min-width: 36px;
-    height: 36px;
-  }
-
-  [role="menu"] button,
-  #words button {
-    min-height: 44px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *:not([data-slot="spinner"]) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition: none !important;
   }
 }

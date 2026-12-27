@@ -1,5 +1,6 @@
 import type { FromPage, Frame, Orientation, SideKey } from "../messages";
 import { angleOf } from "../turn";
+import { drawCase } from "./case";
 
 const one = (selector: string) => document.querySelector<HTMLElement>(selector)!;
 const main = one("main");
@@ -12,7 +13,11 @@ const screen = one("#screen");
 const MARGIN = 12;
 /** So long it takes to turn or to grow: about as long as iOS needs to turn what is on the screen. */
 const MOVE = { duration: 380, easing: "cubic-bezier(0.32, 0.72, 0, 1)" };
+/** Its size is settled after this, and then it is drawn as sharp as it is seen. */
+const SETTLED_MS = 300;
 const isCalm = matchMedia("(prefers-reduced-motion: reduce)");
+/** Xcode's drawings come with so many pixels for a point. */
+const SHARPEST = 3;
 /** The sizes that the magnifying glasses go through: 1 is as many points as the device has. */
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
 const KEYS: Record<string, string> = {
@@ -28,23 +33,33 @@ export type Zoom = "fit" | number;
 /** The device on the page: its frame, its size and its turn. */
 export class Device {
   readonly #send: (message: FromPage) => void;
-  readonly #onZoom: (zoom: Zoom, scale: number) => void;
+  /** `longest`: of the screen, its longer side as it is seen. */
+  readonly #onZoom: (zoom: Zoom, scale: number, longest: number) => void;
   #frame: Frame | undefined;
   #size = { width: 1, height: 1 };
   #scale = 1;
+  #longest = 0;
+  #shown: unknown[] = [];
+  /** As sharp as it was drawn, in pixels for a point, and what draws it anew. */
+  #sharp = 0;
+  #settling: ReturnType<typeof setTimeout> | undefined;
   zoom: Zoom = "fit";
   /** Without its frame there is only the screen. */
   framed = true;
   orientation: Orientation = "portrait";
 
-  constructor(send: (message: FromPage) => void, onZoom: (zoom: Zoom, scale: number) => void) {
+  constructor(send: (message: FromPage) => void, onZoom: (zoom: Zoom, scale: number, longest: number) => void) {
     this.#send = send;
     this.#onZoom = onZoom;
     new ResizeObserver(() => this.#fit()).observe(main);
   }
 
-  /** `pixels`: of the picture. */
+  /** `pixels`: of the simulator's screen. */
   show(frame: Frame | undefined, pixels: { width: number; height: number }): void {
+    const shown = [frame, this.framed, pixels.width, pixels.height];
+    // The picture has only become sharper.
+    if (shown.every((one, i) => one === this.#shown[i])) return this.#fit();
+    this.#shown = shown;
     this.#move(() => this.#show(frame, pixels));
   }
 
@@ -58,35 +73,39 @@ export class Device {
     const points = pixels.width > 1400 && !isOther ? 2 : 3;
     const box = shape?.screen ?? { width: pixels.width / points, height: pixels.height / points };
     this.#size = drawn ?? box;
+    this.#longest = Math.max(box.width, box.height);
     place(screen, { width: box.width, height: box.height, x: drawn?.screen.x ?? 0, y: drawn?.screen.y ?? 0 });
-    screen.style.maskImage = drawn?.mask ? `url(${drawn.mask})` : "";
-    screen.style.borderRadius = drawn?.mask ? "" : `${Math.round(box.width / 9)}px`;
+    screen.style.borderRadius = `${Math.round(box.width / 9)}px`;
     device.style.width = `${this.#size.width}px`;
     device.style.height = `${this.#size.height}px`;
     for (const old of device.querySelectorAll(".key")) old.remove();
     body.replaceChildren();
-    if (drawn) {
-      const whole = document.createElement("img");
-      whole.src = drawn.body.image;
-      whole.alt = "";
-      place(whole, drawn.body);
-      body.append(whole);
-      for (const key of drawn.keys) (key.onTop ? screen : body)[key.onTop ? "after" : "before"](this.#key(key));
-    }
-    screen.querySelector(".bar")?.remove();
-    if (drawn?.bar) {
-      const bar = document.createElement("img");
-      bar.className = "bar";
-      bar.src = drawn.bar.image;
-      bar.alt = "";
-      bar.style.pointerEvents = "none";
-      place(bar, drawn.bar);
-      screen.append(bar);
-    }
+    this.#sharp = 0;
+    for (const key of drawn?.keys ?? []) (key.onTop ? body : screen)[key.onTop ? "after" : "before"](this.#key(key));
     this.#fit();
+    this.#sharpen();
+  }
+
+  /** Each pixel more than are seen would only be memory, which a phone has little of. */
+  #sharpen(): void {
+    const frame = this.#frame;
+    if (!frame || !this.framed || this.#size !== frame) return;
+    const sharp = Math.min(SHARPEST, Math.ceil(this.#scale * devicePixelRatio * 4) / 4);
+    if (sharp <= this.#sharp && sharp > this.#sharp * 0.75) return;
+    this.#sharp = sharp;
+    void drawCase(frame, sharp).then(
+      // Another one may have been asked for meanwhile.
+      ({ picture, corners }) => {
+        if (frame !== this.#frame || sharp !== this.#sharp) return;
+        body.replaceChildren(picture);
+        if (corners) screen.style.borderRadius = corners.map((radius) => `${radius}px`).join(" ");
+      },
+      () => {},
+    );
   }
 
   turn(orientation: Orientation): void {
+    if (orientation === this.orientation) return;
     const from = angleOf(this.orientation);
     this.orientation = orientation;
     // The short way round, also from the last quarter to the first.
@@ -142,7 +161,9 @@ export class Device {
     main.style.overflow = this.zoom === "fit" ? "hidden" : "";
     room.style.width = `${width * this.#scale + 2 * MARGIN}px`;
     room.style.height = `${height * this.#scale + 2 * MARGIN}px`;
-    this.#onZoom(this.zoom, this.#scale);
+    this.#onZoom(this.zoom, this.#scale, this.#longest * this.#scale);
+    clearTimeout(this.#settling);
+    this.#settling = setTimeout(() => this.#sharpen(), SETTLED_MS);
   }
 
   #key({ name, image, pressed, out, page, usage, ...box }: SideKey): HTMLButtonElement {

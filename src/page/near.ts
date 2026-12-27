@@ -14,6 +14,8 @@ export type Hearer = {
   onEnd: (why: string, isLost: boolean) => void;
 };
 
+/** How a connection ends when the server says so. Else it has gone itself. */
+const SAID = new Set([1000, 1011]);
 /** A browser may ask the person first whether a page may connect here, or say nothing at all. */
 const REACHED_MS = 3000;
 
@@ -42,7 +44,9 @@ export function near(address: string, { onUnit, onNews, onEnd }: Hearer, onNone:
       reached = true;
       clearTimeout(late);
     });
-    socket.addEventListener("close", ({ reason }) => over(reached ? () => onEnd(reason, false) : onNone));
+    socket.addEventListener("close", ({ code, reason }) =>
+      over(reached ? () => onEnd(reason, !SAID.has(code)) : onNone),
+    );
     socket.addEventListener("message", ({ data }: MessageEvent<ArrayBuffer | string>) => {
       if (isOver) return;
       if (typeof data === "string") onNews(JSON.parse(data) as ToPage);

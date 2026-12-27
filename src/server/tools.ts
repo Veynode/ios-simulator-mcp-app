@@ -1,11 +1,12 @@
 import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { PORTS, type Said, type Simulator, type Simulators } from "../messages";
+import { type Opened, PORTS, type Said, type Simulator, type Simulators } from "../messages";
 import { Agent, STEP } from "./agent";
 import type { Engines } from "./engines";
 import { version } from "../../package.json";
 import logo from "./logo.svg" with { type: "text" };
+import { LONGEST } from "./from-page";
 import { MissingError } from "./missing";
 import type { Screens } from "./screens";
 import { pick, reconnect, simulators, start } from "./simctl";
@@ -23,6 +24,9 @@ const device = z.string().optional().describe("Name or id. Needed when several r
 const picture = z.boolean().optional();
 const ticket = z.string();
 const count = z.int().min(0);
+/** The page has the frame of this one already. */
+const framed = z.boolean().optional();
+const longest = LONGEST.optional();
 const id = z.string().regex(/^[\dA-F-]{36}$/i, "Not a simulator's id");
 
 const answer = (text: string, told: object): CallToolResult => ({
@@ -85,6 +89,8 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
   const agent = new Agent(engines);
   /** The one that the person or the agent used last. */
   let current: string | undefined;
+  // A page that is opened anew would start it again.
+  screens.onShutDown = (id) => (current = current === id ? undefined : current);
 
   /** The one an agent means: by its name or id, else the only one that runs. */
   async function meant(wanted: string | undefined): Promise<Simulator> {
@@ -151,16 +157,42 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
       said(await agent.act(running(await meant(given.device)), given.steps, given.picture ?? false, mcpReq.signal)),
   );
 
+  // At once what the page would ask for one after the other: from a phone each way there and back is long.
+  server.registerTool(
+    "open",
+    {
+      description: "The simulators there are, and where the page gets the screen of the one that it shows",
+      inputSchema: z.object({ id: id.optional(), framed: z.string().optional(), longest }),
+      annotations: { readOnlyHint: true },
+      _meta: forPage,
+    },
+    orMissing(
+      { simulators: [] },
+      async (given: { id?: string | undefined; framed?: string | undefined; longest?: number | undefined }) => {
+        const all = await simulators();
+        const wanted = given.id ?? current;
+        const one = all.find(({ id }) => id === wanted) ?? all.find(({ running }) => running);
+        const told: Opened = { simulators: all, shown: one?.id };
+        if (!one?.running) return answer("", told);
+        current = one.id;
+        return answer("", {
+          ...told,
+          watch: await screens.ticket({ ...one, longest: given.longest, framed: given.framed === one.id }),
+        });
+      },
+    ),
+  );
+
   server.registerTool(
     "watch",
     {
       description: "Where the page gets a simulator's screen",
-      inputSchema: z.object({ id }),
+      inputSchema: z.object({ id, framed, longest }),
       annotations: { readOnlyHint: true },
       _meta: forPage,
     },
     async (given) => {
-      const watch = await screens.ticket(await mustRun(given.id));
+      const watch = await screens.ticket({ ...(await mustRun(given.id)), ...given });
       current = given.id;
       return answer("Ready", watch);
     },

@@ -1,7 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import { EDGE, type FromPage, type Heard } from "../messages";
+import { EDGE, type FromPage, type Heard, UNIT } from "../messages";
 import { Screens } from "./screens";
+import { type Smaller, SmallerError } from "./smaller";
 
 const PICTURES = 20;
 const picture = (data: number) => [0, 0, 0, 2, 3, data];
@@ -13,8 +14,15 @@ afterEach(() => {
   for (const close of closing.splice(0)) close();
 });
 
+/** The stand-in below gives no real video. */
+const notSmaller = (): Smaller => ({
+  longest: () => {},
+  more: () => {},
+  units: { [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new SmallerError("Not here")) }) },
+});
+
 /** Stands in for serve-sim: so many pictures at once, and it keeps the touches. */
-function setup() {
+function setup(makeSmaller: () => Smaller = notSmaller) {
   const touches: { type: string; x: number; edge?: number }[] = [];
   let touched = () => {};
   const engine = Bun.serve({
@@ -37,17 +45,16 @@ function setup() {
   });
   const at = `http://127.0.0.1:${engine.port}`;
   let watching = 0;
-  const screens = new Screens({
-    watch: () => {
-      watching++;
-      return Promise.resolve({
-        engine: { root: at, helper: `${at}/helper` },
-        leave: () => {
-          watching--;
-        },
-      });
-    },
-  });
+  const watch = () => {
+    watching++;
+    return Promise.resolve({
+      engine: { root: at, helper: `${at}/helper` },
+      leave: () => {
+        watching--;
+      },
+    });
+  };
+  const screens = new Screens({ watch }, makeSmaller);
   closing.push(
     () => screens.close(),
     () => void engine.stop(true),
@@ -162,6 +169,8 @@ test("goes on after a message that makes no sense, and after a simulator that do
 
 test("a page that cannot connect here gets the same by way of its host", async () => {
   const { screens, touches, touchesAre, watching } = setup();
+  const told = spyOn(console, "error").mockImplementation(() => {});
+  closing.push(() => told.mockRestore());
   const { ticket } = await screens.ticket(SHOWN);
   const pictures: number[] = [];
   const numbers: number[] = [];
@@ -169,15 +178,14 @@ test("a page that cannot connect here gets the same by way of its host", async (
     numbers.push(number);
     for (const unit of units) pictures.push(Buffer.from(unit, "base64")[1]!);
   };
-  const takeAll = async (count: number, seen = 0) => {
-    // Two questions are open at once, as a page has them.
-    for (; pictures.length < count; seen = 0)
-      for (const heard of await Promise.all([screens.hear(ticket, seen), screens.hear(ticket, 0)])) take(heard);
-  };
-  await takeAll(8);
-  expect(pictures.length).toBe(8);
-  await takeAll(16, 8);
-  expect(pictures).toEqual(Array.from({ length: 16 }, (_, i) => i));
+  // Two questions are open at once, as a page has them, and one says what was seen of the answers before.
+  for (let told = 0; pictures.length < PICTURES;) {
+    const seen = pictures.length - told;
+    told = pictures.length;
+    for (const heard of await Promise.all([screens.hear(ticket, seen), screens.hear(ticket, 0)])) take(heard);
+    expect(pictures.length - told).toBeLessThanOrEqual(13);
+  }
+  expect(pictures).toEqual(Array.from({ length: PICTURES }, (_, i) => i));
   expect(numbers).toEqual(numbers.map((_, i) => i + 1));
 
   await screens.say({
@@ -191,4 +199,45 @@ test("a page that cannot connect here gets the same by way of its host", async (
   expect(touches.at(-1)).toMatchObject({ type: "end" });
   expect(watching()).toBe(0);
   expect(() => screens.hear(ticket, 0)).toThrow("has left");
+});
+
+test("what makes the pictures smaller is begun again when it hangs, and only then left out", async () => {
+  const told = spyOn(console, "error").mockImplementation(() => {});
+  closing.push(() => told.mockRestore());
+  let begun = 0;
+  const units = async function* () {
+    begun++;
+    yield Uint8Array.of(UNIT.key, 100 + begun);
+    throw new SmallerError("It hangs");
+  };
+  const { screens } = setup(() => ({ longest: () => {}, more: () => {}, units: units() }));
+  const { ticket } = await screens.ticket(SHOWN);
+  const got: number[] = [];
+  while (!got.includes(0))
+    for (const unit of (await screens.hear(ticket, 0)).units) got.push(Buffer.from(unit, "base64")[1]!);
+  expect(got.slice(0, 4)).toEqual([101, 102, 103, 0]);
+  expect(begun).toBe(3);
+  screens.leave(ticket);
+});
+
+test("a page that is somewhere else has the pictures made smaller, and says how large it needs them", async () => {
+  const asked: string[] = [];
+  const units = async function* () {
+    yield Uint8Array.of(UNIT.key, 1);
+    await new Promise(() => {});
+  };
+  const { screens } = setup(() => ({
+    longest: (pixels) => asked.push(`longest ${pixels}`),
+    more: (pictures) => asked.push(`more ${pictures}`),
+    units: units(),
+  }));
+  const { ticket } = await screens.ticket(SHOWN);
+  const got: string[] = [];
+  while (got.length === 0) got.push(...(await screens.hear(ticket, 0)).units);
+  expect(got).toEqual([Buffer.of(UNIT.key, 1).toString("base64")]);
+  void screens.hear(ticket, 1);
+  await screens.say({ ticket, number: 1, said: [{ at: 0, said: { longest: 960 } }] });
+  await Bun.sleep(1);
+  expect(asked).toEqual(["more 1", "longest 960"]);
+  screens.leave(ticket);
 });

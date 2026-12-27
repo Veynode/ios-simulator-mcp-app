@@ -24,7 +24,7 @@ import { keep, newFile } from "./files";
 import { frameOf } from "./frame";
 import { fromText } from "./from-page";
 import { KEY, keysFor } from "./keyboard";
-import { configOf, displayOf, Link, lookAt } from "./link";
+import { configOf, displayOf, Link, lookAt, SIDE_KEY } from "./link";
 import {
   changeAppearance,
   giveClipboard,
@@ -34,19 +34,30 @@ import {
   simulators,
   takeClipboard,
 } from "./simctl";
+import { type Smaller, SmallerError, smaller } from "./smaller";
 import { soundOf } from "./sound";
 import { type } from "./type";
 import { Units } from "./units";
 
 /** So long a page has to connect. */
 const TICKET_MS = 30_000;
-/** So many pictures are on their way to a page at most. Then serve-sim waits, and leaves out those in between. */
+/** So many pictures are on their way to a page on this computer at most. Then serve-sim waits, and leaves some out. */
 const AHEAD = 8;
+/** So many pixels the longer side of the screen has for a page that does not say how many it needs. */
+const LONGEST = 1440;
+/** So long serve-sim records at most. */
+const FILM_MS = 30 * 60_000;
+/** The system's encoder hangs at times, when others use it too. So often in a row it is begun again. */
+const TRIES = 3;
+/** After so long it did work. */
+const WORKS_MS = 30_000;
+export const SHUT_DOWN = "The simulator was shut down";
 /** What is copied is in the simulator's clipboard after this. */
 const COPIED_MS = 300;
 /** What is pasted is in the app after this. What is typed at once would come before it. */
 const PASTED_MS = 200;
-type Shown = Pick<Simulator, "id" | "name" | "folds">;
+/** `framed`: the page has its frame already. `longest`: as a page says it later, when that changes. */
+type Shown = Pick<Simulator, "id" | "name" | "folds"> & { framed?: boolean | undefined; longest?: number | undefined };
 export type Watcher = {
   shown: Shown;
   gone: AbortController;
@@ -54,10 +65,19 @@ export type Watcher = {
   link?: Link;
   /** The finger is down there, or both are. */
   down?: Touch | Fingers | undefined;
+  /** And these keys of a keyboard and of the device, by their usage. */
+  keys: Set<number>;
+  sides: Map<number, { page: number; usage: number }>;
   /** What stops the recording that this page has begun. Null: it is about to begin. */
   recording?: string | null | undefined;
   /** Ends what is heard. */
   sound?: AbortController | undefined;
+  /** Makes the pictures smaller for a page that is somewhere else, and then keeps count of them too. */
+  smaller?: Smaller | undefined;
+  longest: number;
+  /** So many pictures it may have on their way to the page. */
+  room: number;
+  /** So many are, when they come as they are. */
   ahead: number;
   /** It waits for the page. */
   more?: (() => void) | undefined;
@@ -67,6 +87,8 @@ export type Watcher = {
 /** One that watches: on a connection of its own, or by way of its host. */
 export type Page = {
   readonly data: Watcher;
+  /** So many pictures are on their way to it at most. */
+  readonly most: number;
   send: (news: string) => unknown;
   sendBinary: (unit: Uint8Array) => unknown;
   close: (code?: number, why?: string) => void;
@@ -75,6 +97,10 @@ export type Page = {
 const watcherOf = (shown: Shown): Watcher => ({
   shown,
   gone: new AbortController(),
+  longest: shown.longest ?? LONGEST,
+  keys: new Set(),
+  sides: new Map(),
+  room: 0,
   ahead: 0,
   typing: Promise.resolve(),
 });
@@ -86,13 +112,16 @@ const watcherOf = (shown: Shown): Watcher => ({
  */
 export class Screens {
   readonly #engines: Pick<Engines, "watch">;
+  readonly #makeSmaller: typeof smaller;
   readonly #tickets = new Map<string, Shown>();
   readonly #pages = new Set<Page>();
   readonly #far = new Map<string, Far>();
   #door: Promise<Door> | undefined;
+  onShutDown?: (id: string) => void;
 
-  constructor(engines: Pick<Engines, "watch">) {
+  constructor(engines: Pick<Engines, "watch">, makeSmaller: typeof smaller = smaller) {
     this.#engines = engines;
+    this.#makeSmaller = makeSmaller;
   }
 
   /** Where one page can watch this simulator. */
@@ -122,7 +151,7 @@ export class Screens {
     if (!page) return;
     this.#far.delete(ticket);
     page.leave();
-    this.#left(page);
+    void this.#left(page);
   }
 
   #of(ticket: string): Far {
@@ -144,9 +173,10 @@ export class Screens {
     return page;
   }
 
-  close(): void {
-    for (const page of this.#pages) page.close();
-    void this.#door?.then((door) => door.close());
+  /** Lifts what is down, and ends what was begun for the pages. */
+  async close(): Promise<void> {
+    await Promise.all([...this.#pages].map((page) => this.#left(page)));
+    (await this.#door)?.close();
   }
 
   /** Each lets in one page. */
@@ -169,6 +199,7 @@ export class Screens {
   #enter(shown: Shown, socket: WebSocket): void {
     const page: Page = {
       data: watcherOf(shown),
+      most: AHEAD,
       send: (news) => socket.send(news),
       sendBinary: (unit) => socket.send(unit),
       close: (code, why) => socket.close(code, why),
@@ -178,19 +209,21 @@ export class Screens {
       const said = fromText(message.toString());
       if (said) void hear(page, said);
     });
-    socket.on("close", () => this.#left(page));
+    socket.on("close", () => void this.#left(page));
     void this.#show(page);
   }
 
-  #left(page: Page): void {
-    this.#pages.delete(page);
+  async #left(page: Page): Promise<void> {
+    if (!this.#pages.delete(page)) return;
     const { data } = page;
     // Nobody is there to lift the finger, or to stop the recording.
     if (data.down)
       touch(data, "touch" in data.down ? { ...data.down, touch: "end" } : { ...data.down, fingers: "end" });
-    if (data.recording) void attempt(page, () => stopRecording(page));
+    for (const usage of data.keys) void data.link?.sure("key", { type: "up", usage });
+    for (const side of data.sides.values()) data.link?.say("button", { button: "", phase: "up", ...side });
     data.gone.abort();
     data.more?.();
+    if (data.recording) await attempt(page, () => stopRecording(page));
   }
 
   async #show(page: Page): Promise<void> {
@@ -205,13 +238,14 @@ export class Screens {
       const starting = watching.then(({ engine }) => engine);
       // Who waits for it hears of that, but a frame that is kept needs none.
       starting.catch(() => {});
-      void frameOf(id, starting).then(
-        (frame) => tell(page, { frame: frame ?? null }),
-        (error) => {
-          console.error(error);
-          tell(page, { frame: null });
-        },
-      );
+      if (!data.shown.framed)
+        void frameOf(id, starting).then(
+          (frame) => tell(page, { frame: frame ?? null }),
+          (error) => {
+            console.error(error);
+            tell(page, { frame: null });
+          },
+        );
       const { engine, leave } = await watching;
       left = leave;
       signal.throwIfAborted();
@@ -236,34 +270,64 @@ export class Screens {
         (deaf) => deaf && tell(page, { deaf }),
         () => {},
       );
-      const units = new Units();
-      for await (const part of await streamOf(engine, signal))
-        for (const unit of units.take(part)) {
-          page.sendBinary(unit);
-          if (unit[0] !== UNIT.key && unit[0] !== UNIT.delta) continue;
-          if (++data.ahead >= AHEAD) await new Promise<void>((go) => (data.more = go));
-          signal.throwIfAborted();
-        }
+      if (!(page instanceof Far && (await this.#showSmaller(page, engine)))) {
+        const units = new Units();
+        for await (const part of await streamOf(engine, signal))
+          for (const unit of units.take(part)) {
+            // The video itself is there as soon as that, and a phone would pay for both.
+            if (unit[0] === UNIT.still && page instanceof Far) continue;
+            page.sendBinary(unit);
+            if (unit[0] !== UNIT.key && unit[0] !== UNIT.delta) continue;
+            if (++data.ahead >= page.most) await new Promise<void>((go) => (data.more = go));
+            signal.throwIfAborted();
+          }
+      }
       page.close(1000);
     } catch (error) {
       if (signal.aborted) return;
       console.error(error);
-      const why = Buffer.from(data.engine ? await endOf(id) : messageOf(error));
+      const why = data.engine ? await endOf(id) : messageOf(error);
+      if (why === SHUT_DOWN) this.onShutDown?.(id);
       // There is no room for more than 123 bytes, and a letter that is cut becomes three.
-      page.close(1011, why.subarray(0, 120).toString());
+      page.close(1011, Buffer.from(why).subarray(0, 120).toString());
     } finally {
       data.link?.close();
       left();
     }
+  }
+
+  /** False: that does not work here, and the page gets the video as it is. */
+  async #showSmaller(page: Page, engine: Engine): Promise<boolean> {
+    const { data } = page;
+    for (let tries = TRIES; tries > 0; tries--) {
+      const since = performance.now();
+      const video = await streamOf(engine, data.gone.signal);
+      data.room = page.most;
+      data.smaller = this.#makeSmaller(video, {
+        longest: data.longest,
+        more: data.room,
+        onSize: (pixels) => tell(page, { pixels }),
+      });
+      try {
+        for await (const unit of data.smaller.units) page.sendBinary(unit);
+        return true;
+      } catch (error) {
+        if (!(error instanceof SmallerError)) throw error;
+        data.gone.signal.throwIfAborted();
+        console.error(error);
+        if (performance.now() - since > WORKS_MS) tries = TRIES;
+      } finally {
+        data.smaller = undefined;
+      }
+    }
+    return false;
   }
 }
 
 /** Why the screen of one that was shown has ended: what serve-sim leaves behind then says nothing. */
 async function endOf(id: string): Promise<string> {
   const all = await simulators().catch(() => []);
-  return all.some((one) => one.id === id && one.running)
-    ? "The connection to the simulator broke off"
-    : "The simulator was shut down";
+  return all.some((one) => one.id === id && one.running) ? "The connection to the simulator broke off" : SHUT_DOWN;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -285,20 +349,42 @@ async function attempt(page: Page, work: () => Promise<unknown>): Promise<void> 
 function hear(page: Page, said: FromPage): Promise<unknown> | void {
   const { data } = page;
   const { link } = data;
-  if ("seen" in said) {
+  if ("longest" in said) {
+    data.longest = said.longest;
+    data.smaller?.longest(said.longest);
+  } else if ("seen" in said) {
+    if (data.smaller) {
+      // As many more as were seen, and as its room has grown by. When it shrinks there are fewer.
+      const more = Math.max(0, said.seen + page.most - data.room);
+      data.room += more - said.seen;
+      return data.smaller.more(more);
+    }
     data.ahead = Math.max(0, data.ahead - said.seen);
-    if (data.ahead < AHEAD) {
+    if (data.ahead < page.most) {
       data.more?.();
       data.more = undefined;
     }
   } else if ("touch" in said || "fingers" in said) touch(data, said);
-  else if ("key" in said) void link?.sure("key", { type: said.key, usage: said.usage });
-  else if ("side" in said) link?.say("button", { button: "", phase: said.side, page: said.page, usage: said.usage });
-  else if ("turn" in said) link?.turn(said.turn);
+  else if ("key" in said) {
+    if (said.key === "down") data.keys.add(said.usage);
+    else data.keys.delete(said.usage);
+    void link?.sure("key", { type: said.key, usage: said.usage });
+  } else if ("side" in said) {
+    const { side, page: table, usage } = said;
+    if (side === "down") data.sides.set(usage, { page: table, usage });
+    else data.sides.delete(usage);
+    link?.say("button", { button: "", phase: side, page: table, usage });
+  } else if ("turn" in said) link?.turn(said.turn);
   else if ("fold" in said) link?.say("fold", { pose: said.fold });
   else if ("text" in said) return (data.typing = data.typing.then(() => attempt(page, () => write(data, said.text))));
   else if ("keep" in said) void attempt(page, async () => tell(page, { kept: await keep(said.keep) }));
-  else void attempt(page, () => deeds[said.do](page));
+  else
+    void attempt(page, async () => {
+      // Its last picture is seen a few seconds before it can be used.
+      if (!data.engine && !AT_ONCE.has(said.do))
+        throw new Error("The simulator is still getting ready. Try again in a moment");
+      await deeds[said.do](page);
+    });
 }
 
 const within = (one: number) => Math.min(1, Math.max(0, one));
@@ -326,10 +412,18 @@ async function write({ link, shown, gone }: Watcher, text: string): Promise<void
 
 const press = ({ data }: Page, ...keys: (keyof typeof KEY)[]) => data.link?.press(...keys.map((key) => KEY[key]));
 
+/** They need no engine. */
+const AT_ONCE = new Set<Deed>(["sound", "no-sound", "appearance"]);
+
 const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
   home: async ({ data }) => data.link?.sure("button", { button: "home" }),
   lock: async ({ data }) => data.link?.sure("button", { button: "lock" }),
-  siri: async ({ data }) => data.link?.callSiri(),
+  siri: async ({ data }) => {
+    // It is held for a while, in which the page may go.
+    data.sides.set(SIDE_KEY.usage, SIDE_KEY);
+    await data.link?.callSiri();
+    data.sides.delete(SIDE_KEY.usage);
+  },
   keyboard: async ({ data }) => data.link?.say("keyboard"),
   appearance: ({ data }) => changeAppearance(data.shown.id),
   "select-all": async (page) => press(page, "command", "a"),
@@ -362,7 +456,14 @@ const deeds: Record<Deed, (page: Page) => Promise<unknown>> = {
     }
     tell(page, { recording: true });
     // It went while the recording began.
-    if (page.data.gone.signal.aborted) await stopRecording(page);
+    if (page.data.gone.signal.aborted) return stopRecording(page);
+    // serve-sim ends it by itself then, and says nothing.
+    const { recording } = page.data;
+    setTimeout(() => {
+      if (recording === undefined || page.data.recording !== recording) return;
+      tell(page, { failed: "A recording is 30 minutes long at most" });
+      void attempt(page, () => stopRecording(page));
+    }, FILM_MS).unref();
   },
   "stop-recording": stopRecording,
   elements: async (page) => {
@@ -430,8 +531,10 @@ async function stopRecording(page: Page): Promise<void> {
   else tell(page, { captured: "recording", path });
 }
 
-async function keepDrawing(page: Page, png: Uint8Array): Promise<void> {
-  const path = newFile("drawing", page.data.shown.name);
-  await writeFile(path, png);
+async function keepDrawing(page: Page, picture: Uint8Array): Promise<void> {
+  // From somewhere else it comes as a JPEG, which is much smaller.
+  const isJpeg = picture[0] === 0xff && picture[1] === 0xd8;
+  const path = newFile("drawing", page.data.shown.name, new Date(), isJpeg ? "jpg" : "png");
+  await writeFile(path, picture);
   tell(page, { captured: "drawing", path });
 }

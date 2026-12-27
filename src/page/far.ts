@@ -1,18 +1,29 @@
-import type { FromPage, Heard, Said } from "../messages";
+import { type FromPage, type Heard, QUESTIONS, type Said } from "../messages";
+import { bytesOf } from "./bytes";
 import { call } from "./host";
 import type { Hearer, Way } from "./near";
 
-/** So many questions are open at once: with one, a picture would wait until the last answer has gone both ways. */
-const OPEN = 3;
 /** What is done within this goes together. */
 const BUNDLE_MS = 40;
+/** That pictures were seen waits so long for the next question to take it along. */
+const TELL_MS = 100;
+
+/** One that was lost, and does not know yet that nobody is there any more. */
+let unsaid: string | undefined;
+
+const leave = (ticket: string) => void call("hear", { ticket, seen: 0, leave: true }).catch(() => {});
 
 /** The way round by the host, which carries it wherever it shows this page: to a phone, or to another computer. */
 export function far(ticket: string, { onUnit, onNews, onEnd }: Hearer): Way {
+  // Else a finger stays down there, and its video goes on, until it has waited long enough for the next question.
+  if (unsaid !== undefined) leave(unsaid);
+  unsaid = undefined;
   let isOver = false;
   let open = 0;
+  let isHearing = false;
   /** Pictures that the server has not been told about. */
   let owed = 0;
+  let telling: ReturnType<typeof setTimeout> | undefined;
   /** Which answer is next, and those that came before it. */
   let next = 1;
   const early = new Map<number, Heard>();
@@ -20,31 +31,43 @@ export function far(ticket: string, { onUnit, onNews, onEnd }: Hearer): Way {
   const end = (why: string, isLost: boolean) => {
     if (isOver) return;
     isOver = true;
+    clearTimeout(telling);
+    if (isLost) unsaid = ticket;
     onEnd(why, isLost);
   };
   const lost = (error: unknown) => end(error instanceof Error ? error.message : String(error), true);
 
-  const ask = async () => {
-    const seen = owed;
+  const owing = () => {
+    clearTimeout(telling);
+    telling = undefined;
+    const pictures = owed;
     owed = 0;
+    return pictures;
+  };
+  const ask = async () => {
     open++;
     try {
-      const heard = await call<Heard>("hear", { ticket, seen });
-      open--;
+      const heard = await call<Heard>("hear", { ticket, seen: owing() });
       early.set(heard.number, heard);
     } catch (error) {
       return lost(error);
     }
-    for (let heard; !isOver && (heard = early.get(next)); next++) {
-      early.delete(next);
-      for (const news of heard.news) onNews(news);
-      for (const unit of heard.units) onUnit(Uint8Array.from(atob(unit), (letter) => letter.charCodeAt(0)));
-      if (heard.ended !== undefined) end(heard.ended, false);
+    isHearing = true;
+    try {
+      for (let heard; !isOver && (heard = early.get(next)); next++) {
+        early.delete(next);
+        for (const news of heard.news) onNews(news);
+        for (const unit of heard.units) onUnit(bytesOf(unit));
+        if (heard.ended !== undefined) end(heard.ended, false);
+      }
+    } finally {
+      isHearing = false;
+      open--;
     }
     keepAsking();
   };
   const keepAsking = () => {
-    while (!isOver && open < OPEN) void ask();
+    while (!isOver && open < QUESTIONS) void ask();
   };
 
   let count = 0;
@@ -79,16 +102,16 @@ export function far(ticket: string, { onUnit, onNews, onEnd }: Hearer): Way {
     },
     seen: (pictures) => {
       owed += pictures;
-      if (isOver) return;
-      if (open < OPEN) return void ask();
-      // All of them went out before this was known, and may wait for what only comes after it.
-      add({ seen: owed });
-      owed = 0;
+      // The next question is asked once all of an answer has been heard, and says it.
+      if (isOver || isHearing) return;
+      // Each call costs a phone more than what is in it.
+      telling ??= setTimeout(() => add({ seen: owing() }), TELL_MS);
     },
     leave: () => {
       if (isOver) return;
       isOver = true;
-      call("hear", { ticket, seen: 0, leave: true }).catch(() => {});
+      clearTimeout(telling);
+      leave(ticket);
     },
   };
 }

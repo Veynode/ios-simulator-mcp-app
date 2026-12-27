@@ -3,10 +3,12 @@
 export type Simulator = { id: string; name: string; system: string; running: boolean; folds: boolean };
 /** What the tool `simulator` answers, those that run first. `shown`: the one that the agent or the page used last. */
 export type Simulators = { simulators: Simulator[]; shown?: string | undefined; missing?: Missing | undefined };
+/** What the tool `open` answers. `watch`: only when the one that is shown runs. */
+export type Opened = Simulators & { watch?: Watch | undefined };
 /** What this computer has not, without which nothing can be shown. `ask`: what the person can have the agent do. */
 export type Missing = { what: string; ask?: string | undefined };
 /**
- * What the tool `watch` answers: where the screen comes from. The ticket is good for one page, and only for a short
+ * What the tools `open` and `watch` answer: where the screen comes from. The ticket is good for one page, and only for a short
  * time: at the address, or else for the tools `hear` and `say`.
  */
 export type Watch = { address: string; ticket: string };
@@ -15,7 +17,9 @@ export type Watch = { address: string; ticket: string };
  * answer may overtake another, so they are numbered from 1.
  */
 export type Heard = { number: number; news: ToPage[]; units: string[]; ended?: string };
-/** What the tool `say` takes, numbered in the same way. `at`: when it was done, in ms. `drawing`: a PNG in base64. */
+/** So many questions `hear` are open at once: with one, a picture would wait until the last answer has gone both ways. */
+export const QUESTIONS = 3;
+/** What the tool `say` takes, numbered in the same way. `at`: when it was done, in ms. `drawing`: a picture in base64. */
 export type Said = { ticket: string; number: number; said: { at: number; said: FromPage }[]; drawing?: string };
 
 export type Orientation = "portrait" | "landscape_left" | "portrait_upside_down" | "landscape_right";
@@ -92,11 +96,18 @@ export type FromPage =
   /** Typed on the keyboard of a phone, which has letters and no keys. `\b` takes the last one away. */
   | { text: string }
   /** The page is done with so many pictures more. The server sends only a few ahead of that. */
-  | { seen: number };
+  | { seen: number }
+  /**
+   * The longer side of the screen has so many pixels where the page is. One that is somewhere else gets no more, and its
+   * pictures are made anew when this changes.
+   */
+  | { longest: number };
 
 export type ToPage =
   /** Touches do not reach the simulator until it is reconnected. */
   | { deaf: true }
+  /** Of the screen itself, when the pictures of it are smaller. */
+  | { pixels: { width: number; height: number } }
   /** Null: Xcode has no drawing of it. */
   | { frame: Frame | null }
   | { orientation: Orientation }
