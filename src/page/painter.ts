@@ -48,7 +48,7 @@ const sizeOf = (picture: Picture) =>
   "displayWidth" in picture ? { width: picture.displayWidth, height: picture.displayHeight } : picture;
 
 /** One that is no video. They are few, and WebGL in Safari leaves out the colours that a file says it has. */
-const isStill = (picture: Picture) => !(picture instanceof VideoFrame);
+const isStill = (picture: Picture) => !("displayWidth" in picture);
 
 /** When Safari's graphics process has ended, all pictures of before are empty, and only a new one helps. */
 function isEmpty(picture: Picture): boolean {

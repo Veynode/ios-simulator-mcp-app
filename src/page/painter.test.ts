@@ -47,7 +47,6 @@ const host = {
 const tell = (canvas: Fake | undefined, name: string) => canvas?.heard.get(name)?.({ preventDefault() {} } as Event);
 
 const before = {
-  VideoFrame: globalThis.VideoFrame,
   document: globalThis.document,
   OffscreenCanvas: globalThis.OffscreenCanvas,
 };
@@ -59,7 +58,6 @@ beforeEach(() => {
   hasGl = true;
   const getImageData = () => ({ data: [0, 0, 0, isDead ? 0 : 255] });
   Object.assign(globalThis, {
-    VideoFrame: Frame,
     document: { createElement: canvasOf, addEventListener: () => {} },
     OffscreenCanvas: class {
       getContext = () => ({ drawImage() {}, getImageData });
