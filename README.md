@@ -99,6 +99,8 @@ A page that cannot reach that address, because it is on a phone, has the host ca
 
 `say` is marked with `"veynode/live": true` in its `_meta`. Veynode then does not write each touch into the conversation, as it does with other things that are pressed in an App. An older Veynode does, and tells the agent.
 
+Veynode also says in the context of the page whether it can be seen (`veynode/shown`). While another page of a phone lies over it, no pictures are sent, and all else goes on. A browser would go on drawing it there. Other hosts do not say it.
+
 - `src/main.ts` builds the page into one HTML text and serves MCP over stdio.
 - `src/server/`: `tools.ts` has the MCP tools, `agent.ts` what `look` and `act` do, `screens.ts` who watches and what they do, `far.ts` those that come by way of the host, `engines.ts` starts and ends [serve-sim](https://github.com/EvanBacon/serve-sim), `link.ts` speaks its protocol, `smaller.ts` makes the video smaller for a page on a phone and `sound.ts` hears a simulator, each with a small program in `native/` (`bun run build:native` builds them anew), `frame.ts` draws the device out of Xcode's own files.
 - `src/page/`: `view/` draws the rows around the device with React and [shadcn/ui](https://ui.shadcn.com), whose components are in `components/ui/`, from what `store.ts` holds. The device itself is plain TypeScript. `main.ts` puts it together, `device.ts` has the frame, the zoom and the turn, `screen.ts` the video, `sound.ts` what is heard, `near.ts` and `far.ts` the two ways it comes, `input.ts` touches and keys, `typing.ts` a phone's keyboard, `marks.ts` choosing and drawing.

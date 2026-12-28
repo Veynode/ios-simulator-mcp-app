@@ -510,6 +510,8 @@ const AWAY_MS = 1000;
 let leaving: ReturnType<typeof setTimeout> | undefined;
 let isAway = false;
 let isThere = true;
+/** Veynode says when it lays another page over this one: a browser goes on drawing it there. */
+let isShown = true;
 const see = () => {
   clearTimeout(leaving);
   // On a phone somebody's data would go on being used. Elsewhere a window may only be covered by another.
@@ -522,7 +524,9 @@ const see = () => {
     }, AWAY_MS);
     return;
   }
-  watching?.rest(false);
+  // Under another page of a phone only the pictures wait, and it goes on with the newest. All else goes on, and what was
+  // away connects there already. On this computer the pictures would come late, each of them.
+  watching?.rest(!isShown && isFar());
   if (!isAway) return;
   isAway = false;
   // On a phone the connection of whoever shows this is made anew at the same time.
@@ -552,6 +556,7 @@ isDark.addEventListener("change", followSystem);
 
 type Context = {
   "veynode/field-middle"?: number;
+  "veynode/shown"?: boolean;
   theme?: string;
   displayMode?: string;
   platform?: string;
@@ -559,8 +564,13 @@ type Context = {
   safeAreaInsets?: Record<string, number>;
 };
 const ready = connect({
-  onContext: ({ theme, platform, displayMode, styles, safeAreaInsets, "veynode/field-middle": middle }: Context) => {
+  onContext: ({ theme, platform, displayMode, styles, safeAreaInsets, ...own }: Context) => {
+    const { "veynode/field-middle": middle, "veynode/shown": shown } = own;
     if (middle !== undefined) holdAt(middle);
+    if (shown !== undefined) {
+      isShown = shown;
+      see();
+    }
     if (platform === "mobile") beFar();
     if (theme) root.style.colorScheme = theme;
     if (theme === "light" || theme === "dark") {
