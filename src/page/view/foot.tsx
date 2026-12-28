@@ -154,7 +154,7 @@ function DrawTools({ actions: { undo, clear, mode, giveDrawing } }: Props) {
 
 function Deaf({ actions: { reconnect } }: Props) {
   return (
-    <Alert className="max-w-lg animate-in duration-200 fade-in-0 slide-in-from-bottom-2">
+    <Alert className="pointer-events-auto max-w-lg animate-in shadow-lg duration-200 fade-in-0 slide-in-from-bottom-2">
       <TriangleAlert />
       <AlertTitle>Touches do not reach this simulator</AlertTitle>
       <AlertDescription>To reconnect, its Home Screen restarts and its open apps close.</AlertDescription>
@@ -220,10 +220,11 @@ export function Foot({ actions }: Props) {
   };
   return (
     <>
-      <div className="pointer-events-none absolute bottom-full flex max-w-full justify-center px-3 pb-1">
+      {/* The device stays where it is when they come and go. */}
+      <div className="pointer-events-none absolute bottom-full flex max-w-full flex-col items-center gap-2 px-3 pb-1">
+        {isDeaf && <Deaf actions={actions} />}
         {captured && <CapturedCard key={captured.path} captured={captured} actions={actions} />}
       </div>
-      {isDeaf && <Deaf actions={actions} />}
       {!isInline && (
         <div
           ref={tools}
