@@ -1,5 +1,6 @@
 import type { Element, Orientation } from "../messages";
 import { placeOf } from "./input";
+import type { Layer } from "./painter";
 import { angleOf } from "../turn";
 import { quoted } from "../quoted";
 
@@ -12,13 +13,13 @@ type Point = { x: number; y: number };
 /** The person draws on the screen. */
 export class Drawing {
   readonly #canvas: HTMLCanvasElement;
-  readonly #below: HTMLCanvasElement;
+  readonly #below: () => Layer | undefined;
   readonly #orientation: () => Orientation;
   #lines: Point[][] = [];
   /** The one that is being drawn. */
   #line: Point[] | undefined;
 
-  constructor(canvas: HTMLCanvasElement, below: HTMLCanvasElement, orientation: () => Orientation) {
+  constructor(canvas: HTMLCanvasElement, below: () => Layer | undefined, orientation: () => Orientation) {
     this.#canvas = canvas;
     this.#below = below;
     this.#orientation = orientation;
@@ -47,7 +48,7 @@ export class Drawing {
   }
 
   open(): void {
-    const { width, height } = this.#below;
+    const { width, height } = this.#below() ?? this.#canvas;
     Object.assign(this.#canvas, { width, height, hidden: false });
     this.clear();
   }
@@ -71,7 +72,9 @@ export class Drawing {
 
   /** The screen with the lines on it, turned as it is seen. */
   picture(isFar: boolean): Promise<Blob> {
-    return pictureOf([this.#below, this.#canvas], this.#orientation(), isFar);
+    const { width, height } = this.#canvas;
+    const lines = { image: this.#canvas, width, height };
+    return pictureOf([this.#below() ?? lines, lines], this.#orientation(), isFar);
   }
 
   #draw(): void {
@@ -95,21 +98,21 @@ export class Drawing {
 const SMALL = 160;
 
 /** What is on them now as a file, turned as it is seen: the screen first, and what lies over it. */
-export async function pictureOf(layers: HTMLCanvasElement[], orientation: Orientation, isFar: boolean): Promise<Blob> {
-  const { width, height } = layers[0]!;
+export async function pictureOf(layers: [Layer, ...Layer[]], orientation: Orientation, isFar: boolean): Promise<Blob> {
+  const { width, height } = layers[0];
   const angle = angleOf(orientation);
   const isAcross = angle % 180 !== 0;
   const whole = new OffscreenCanvas(isAcross ? height : width, isAcross ? width : height);
   const pen = whole.getContext("2d")!;
   pen.translate(whole.width / 2, whole.height / 2);
   pen.rotate((angle * Math.PI) / 180);
-  for (const layer of layers) pen.drawImage(layer, -width / 2, -height / 2, width, height);
+  for (const { image } of layers) pen.drawImage(image, -width / 2, -height / 2, width, height);
   // A phone would send a PNG of a photo for many seconds.
   return whole.convertToBlob(isFar ? { type: "image/jpeg", quality: 0.9 } : { type: "image/png" });
 }
 
 /** The screen as it is seen, small. */
-export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement, orientation: Orientation): void {
+export function drawSmall(small: HTMLCanvasElement, screen: Layer, orientation: Orientation): void {
   const angle = angleOf(orientation);
   const scale = SMALL / Math.max(screen.width, screen.height);
   const [width, height] = [screen.width * scale, screen.height * scale];
@@ -118,7 +121,7 @@ export function drawSmall(small: HTMLCanvasElement, screen: HTMLCanvasElement, o
   const pen = small.getContext("2d")!;
   pen.translate(small.width / 2, small.height / 2);
   pen.rotate((angle * Math.PI) / 180);
-  pen.drawImage(screen, -width / 2, -height / 2, width, height);
+  pen.drawImage(screen.image, -width / 2, -height / 2, width, height);
 }
 
 /** The smallest of those at a place: the others are around it. */

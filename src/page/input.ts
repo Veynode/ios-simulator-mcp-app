@@ -23,7 +23,7 @@ export function placeOf(canvas: HTMLElement, { clientX, clientY }: MouseEvent, o
  * `dots`: they show where two fingers are. `isUsed`: a press is one of a finger now.
  */
 export function listen(
-  canvas: HTMLCanvasElement,
+  canvas: HTMLElement,
   dots: [HTMLElement, HTMLElement],
   send: (message: FromPage) => void,
   orientation: () => Orientation,

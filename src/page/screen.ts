@@ -1,6 +1,7 @@
 import { type FromPage, type ToPage, UNIT, type Watch } from "../messages";
 import { far } from "./far";
 import { type Hearer, near, type Way } from "./near";
+import type { Painter } from "./painter";
 
 /** With more than so many waiting to be decoded, the server is to hold back. */
 const MOST_WAITING = 2;
@@ -32,10 +33,10 @@ export const isFar = () => isAway;
 /** Its host says so. */
 export const beFar = () => (isAway = true);
 
-/** Shows a simulator's screen on the canvas. */
+/** Shows a simulator's screen with this painter. */
 export function watch(
   { address, ticket }: Watch,
-  canvas: HTMLCanvasElement,
+  painter: Painter,
   { onPicture, onNews, onSound, onEnd }: Listener,
 ): Watching {
   const stop = new AbortController();
@@ -52,14 +53,11 @@ export function watch(
     if (decoder.state !== "closed") decoder.close();
   });
 
-  const pen = canvas.getContext("2d", { alpha: false })!;
-  let drawn = false;
+  let drawn: { width: number; height: number } | undefined;
   const draw = (picture: VideoFrame | ImageBitmap, width: number, height: number) => {
-    const isOther = !drawn || canvas.width !== width || canvas.height !== height;
-    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
-    pen.drawImage(picture, 0, 0);
-    picture.close();
-    drawn = true;
+    const isOther = drawn?.width !== width || drawn.height !== height;
+    painter.paint(picture);
+    drawn = { width, height };
     if (isOther) onPicture();
   };
 
