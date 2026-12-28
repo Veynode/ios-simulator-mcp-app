@@ -54,6 +54,7 @@ export function watch(
   });
 
   let drawn: { width: number; height: number } | undefined;
+  painter.onGone = () => drawn && end("The picture was lost", true);
   const draw = (picture: VideoFrame | ImageBitmap, width: number, height: number) => {
     const isOther = drawn?.width !== width || drawn.height !== height;
     painter.paint(picture);

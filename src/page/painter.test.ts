@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
+
+import { Painter } from "./painter";
 
 type Fake = {
   width: number;
@@ -10,43 +12,25 @@ type Fake = {
 let canvases: Fake[] = [];
 /** On the page now. */
 let shown: Fake | undefined;
-let gone = () => {};
-let answer: (gpu: unknown) => void = () => {};
-let breaks = false;
-const closed = mock();
-await mock.module("./gpu", () => ({
-  openGpu: (_: unknown, whenGone: () => void) => {
-    gone = whenGone;
-    return new Promise((done) => (answer = done));
-  },
-}));
-const { Painter } = await import("./painter");
-
-const gpu = {
-  on: (canvas: Fake) => {
-    canvas.kind = "webgpu";
-    return (picture: unknown) => {
-      if (breaks) throw new Error("It broke");
-      canvas.drawn.push(picture);
-    };
-  },
-  close: closed,
-};
 const GL = new Proxy({}, { get: (_, name) => (name === "createShader" ? () => null : () => ({})) });
 function canvasOf(): Fake {
   const canvas: Fake = { width: 300, height: 150, drawn: [], heard: new Map() };
   canvases.push(canvas);
+  const texImage2D = (...all: unknown[]) => canvas.drawn.push(all.at(-1));
+  const drawImage = (picture: unknown) => canvas.drawn.push(picture);
+  const gl = new Proxy(GL, { get: (_, name) => (name === "texImage2D" ? texImage2D : Reflect.get(GL, name)) });
   return Object.assign(canvas, {
     getContext: (kind: string) => {
       canvas.kind = kind;
-      const texImage2D = (...all: unknown[]) => canvas.drawn.push(all.at(-1));
-      return new Proxy(GL, { get: (gl, name) => (name === "texImage2D" ? texImage2D : Reflect.get(gl, name)) });
+      return kind === "2d" ? { canvas, drawImage } : gl;
     },
     addEventListener: (name: string, hear: (event: Event) => void) => canvas.heard.set(name, hear),
   });
 }
 /** The pictures that were closed. */
 let past: unknown[] = [];
+/** Whether the pixels of all pictures are gone. */
+let isDead = false;
 class Frame {
   displayWidth = 10;
   displayHeight = 20;
@@ -59,75 +43,66 @@ const host = {
   querySelector: () => shown ?? null,
   replaceChildren: (canvas: Fake) => (shown = canvas),
 } as unknown as HTMLElement;
-const answered = async () => {
-  answer(gpu);
-  await new Promise((done) => setImmediate(done));
-};
+const tell = (canvas: Fake | undefined, name: string) => canvas?.heard.get(name)?.({ preventDefault() {} } as Event);
 
-const before = { document: globalThis.document, gpu: Object.getOwnPropertyDescriptor(navigator, "gpu") };
+const before = { document: globalThis.document, OffscreenCanvas: globalThis.OffscreenCanvas };
 beforeEach(() => {
   canvases = [];
   past = [];
   shown = undefined;
-  breaks = false;
-  closed.mockClear();
+  isDead = false;
+  const getImageData = () => ({ data: [0, 0, 0, isDead ? 0 : 255] });
   Object.assign(globalThis, {
     document: { createElement: canvasOf, addEventListener: () => {} },
-    GestureEvent: class {},
-    VideoFrame: Frame,
+    OffscreenCanvas: class {
+      getContext = () => ({ drawImage() {}, getImageData });
+    },
   });
-  Object.defineProperty(navigator, "gpu", { value: {}, configurable: true });
+  jest.useFakeTimers();
 });
 afterEach(() => {
-  Object.assign(globalThis, { document: before.document });
-  for (const name of ["GestureEvent", "VideoFrame"]) Reflect.deleteProperty(globalThis, name);
-  if (before.gpu) Object.defineProperty(navigator, "gpu", before.gpu);
-  else Reflect.deleteProperty(navigator, "gpu");
+  jest.useRealTimers();
+  Object.assign(globalThis, before);
 });
 
-test("draws with WebGL until WebGPU is ready, then on a canvas of its own from the next picture on", async () => {
+test("draws with 2D while a browser has taken WebGL away, and with WebGL again once it is back", () => {
   const painter = new Painter(host);
   const [one, two] = [frame(), frame()];
   painter.paint(one);
-  expect(shown).toMatchObject({ kind: "webgl2", width: 10, height: 20, drawn: [one] });
-  await answered();
-  expect(shown?.kind).toBe("webgl2");
+  const gl = shown;
+  expect(gl).toMatchObject({ kind: "webgl2", width: 10, height: 20, drawn: [one] });
+  tell(gl, "webglcontextlost");
+  expect(shown).toMatchObject({ kind: "2d", width: 10, height: 20, drawn: [one] });
   painter.paint(two);
-  expect(shown).toMatchObject({ kind: "webgpu", drawn: [two] });
-  expect(canvases[0]).toMatchObject({ width: 0, height: 0 });
+  expect(shown?.drawn).toEqual([one, two]);
   expect(past).toEqual([one]);
+  tell(gl, "webglcontextrestored");
+  expect(shown).toBe(gl);
+  expect(shown).toMatchObject({ width: 10, height: 20, drawn: [one, two] });
 });
 
-test("draws the last picture again with WebGL when WebGPU is lost, and does not go back", async () => {
+test("leaves the page as it is when the picture is gone too, and asks once for another", () => {
   const painter = new Painter(host);
-  painter.paint(frame());
-  await answered();
-  const last = frame();
+  const ask = (painter.onGone = jest.fn());
+  const [last, next] = [frame(), frame()];
   painter.paint(last);
-  gone();
-  gone();
+  isDead = true;
+  tell(shown, "webglcontextlost");
   expect(shown).toMatchObject({ kind: "webgl2", drawn: [last] });
-  expect(closed).toHaveBeenCalledTimes(1);
-  painter.paint(frame());
-  expect(canvases).toHaveLength(3);
+  expect(ask).not.toHaveBeenCalled();
+  jest.runAllTimers();
+  expect(ask).toHaveBeenCalledTimes(1);
+  painter.paint(next);
+  expect(shown).toMatchObject({ kind: "webgl2", drawn: [next] });
 });
 
-test("a picture that WebGPU cannot draw is drawn with WebGL", async () => {
+test("does not ask for a picture when one comes by itself", () => {
   const painter = new Painter(host);
+  const ask = (painter.onGone = jest.fn());
   painter.paint(frame());
-  await answered();
-  breaks = true;
-  const last = frame();
-  painter.paint(last);
-  expect(shown).toMatchObject({ kind: "webgl2", drawn: [last] });
-  expect(past).not.toContain(last);
-});
-
-test("draws what is there again when the phone gives WebGL back, also once WebGPU is ready", async () => {
-  const painter = new Painter(host);
-  const last = frame();
-  painter.paint(last);
-  await answered();
-  shown?.heard.get("webglcontextrestored")?.({} as Event);
-  expect(shown?.drawn).toEqual([last, last]);
+  isDead = true;
+  tell(shown, "webglcontextlost");
+  painter.paint(frame());
+  jest.runAllTimers();
+  expect(ask).not.toHaveBeenCalled();
 });

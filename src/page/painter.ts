@@ -1,11 +1,8 @@
-import { type Gpu, openGpu } from "./gpu";
-
 type Picture = VideoFrame | ImageBitmap;
 /** Something to draw, and how large it is. */
 export type Layer = { image: CanvasImageSource; width: number; height: number };
 type Brush = {
   canvas: HTMLCanvasElement;
-  isGpu?: true;
   /** On all of the canvas, which has the picture's size. */
   draw: (picture: Picture) => void;
 };
@@ -50,30 +47,41 @@ function prepare(gl: WebGL2RenderingContext): void {
 const sizeOf = (picture: Picture) =>
   "displayWidth" in picture ? { width: picture.displayWidth, height: picture.displayHeight } : picture;
 
+/** When Safari's graphics process has ended, all pictures of before are empty, and only a new one helps. */
+function isEmpty(picture: Picture): boolean {
+  const pen = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+  pen?.drawImage(picture, 0, 0, 1, 1);
+  return pen?.getImageData(0, 0, 1, 1).data[3] === 0;
+}
+/** So long after that a new one may still come by itself. */
+const SOON_MS = 500;
+
 /**
  * Draws the screen on a canvas that it puts into `host`, and keeps the last picture, also while no other comes. Not with
- * `drawImage`: Safari turns all of a picture into another form for that, which takes ten times the power.
+ * `drawImage`: Safari turns all of a picture into another form for that, which takes ten times the power. Nor with
+ * WebGPU, which saves only a little more: Safari never frees its last pictures, up to 100 MB each time a page like this
+ * was opened.
  */
 export class Painter {
   readonly #host: HTMLElement;
   #brush: Brush | undefined;
   #last: Picture | undefined;
-  #gpu: Gpu | undefined;
-  #gpuIs: "unasked" | "asked" | "gone" = "unasked";
+  #gl: Brush | undefined;
+  #isGlLost = false;
+  #waiting: ReturnType<typeof setTimeout> | undefined;
+  /** The last picture is gone for good, and no other has come: it has to be asked for. */
+  onGone = () => {};
 
   constructor(host: HTMLElement) {
     this.#host = host;
     // A phone may have taken what was drawn while the page was not seen.
-    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && this.#draw());
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && this.#drawAgain());
   }
 
   /** Draws it, and closes it when it is not needed any more. */
   paint(picture: Picture): void {
-    this.#askForGpu();
     const before = this.#last;
     this.#last = picture;
-    // It is ready only now.
-    if (this.#gpu && !this.#brush?.isGpu) this.#brush = undefined;
     try {
       this.#draw();
     } finally {
@@ -91,62 +99,66 @@ export class Painter {
   #draw(): void {
     const picture = this.#last;
     if (!picture) return;
-    try {
-      this.#drawWith((this.#brush ??= this.#gpuBrush() ?? this.#glBrush()), picture);
-    } catch (error) {
-      if (!this.#gpu) throw error;
-      this.#leaveGpu();
-    }
-  }
-
-  #drawWith({ canvas, draw }: Brush, picture: Picture): void {
+    const { canvas, draw } = (this.#brush ??= this.#newBrush());
     const { width, height } = sizeOf(picture);
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     draw(picture);
   }
 
-  /** One that WebGL has drawn on takes no WebGPU, and the other way. */
-  #newCanvas(): HTMLCanvasElement {
+  /** An empty one is not drawn: what is on the page may still show it. */
+  #drawAgain(): void {
+    clearTimeout(this.#waiting);
+    const picture = this.#last;
+    if (!picture) return;
+    if (!isEmpty(picture)) return this.#draw();
+    this.#waiting = setTimeout(() => this.#last === picture && this.onGone(), SOON_MS);
+  }
+
+  /** One that WebGL has drawn on takes nothing else. */
+  #newBrush(): Brush {
+    const brush = (!this.#isGlLost && (this.#gl ??= this.#glBrush())) || this.#flatBrush();
+    this.#show(brush.canvas);
+    return brush;
+  }
+
+  #show(canvas: HTMLCanvasElement): void {
     const old = this.#host.querySelector("canvas");
-    const canvas = document.createElement("canvas");
+    if (old === canvas) return;
     this.#host.replaceChildren(canvas);
-    // Safari keeps what was drawn with WebGPU for good, even when the canvas itself is collected.
+    // Its memory is not needed meanwhile.
     if (old) old.width = old.height = 0;
-    return canvas;
   }
 
-  #gpuBrush(): Brush | undefined {
-    if (!this.#gpu) return undefined;
-    const canvas = this.#newCanvas();
-    const drawFrame = this.#gpu.on(canvas);
-    if (!drawFrame) throw new Error("There is no canvas for WebGPU");
-    const draw = (picture: Picture) => {
-      if (picture instanceof VideoFrame) return drawFrame(picture);
-      // It reads nothing else than a frame of a video.
-      const frame = new VideoFrame(picture, { timestamp: 0 });
-      try {
-        drawFrame(frame);
-      } finally {
-        frame.close();
-      }
-    };
-    return { canvas, draw, isGpu: true };
+  #flatBrush(): Brush {
+    const canvas = document.createElement("canvas");
+    const pen = canvas.getContext("2d", { alpha: false });
+    return { canvas, draw: (picture) => pen?.drawImage(picture, 0, 0) };
   }
 
-  #glBrush(): Brush {
-    const canvas = this.#newCanvas();
+  #glBrush(): Brush | undefined {
+    const canvas = document.createElement("canvas");
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
-    if (!gl) {
-      const pen = canvas.getContext("2d", { alpha: false });
-      return { canvas, draw: (picture) => pen?.drawImage(picture, 0, 0) };
-    }
+    if (!gl) return undefined;
     prepare(gl);
-    // A phone takes the context from a page that is not seen, and gives it back only to one that says this.
-    canvas.addEventListener("webglcontextlost", (lost) => lost.preventDefault());
+    const drawElsewhere = () => {
+      this.#brush = undefined;
+      this.#drawAgain();
+    };
+    // A phone takes the context from a page that is not seen, and any browser the oldest when there are too many. It may
+    // never give that back, and does so only to one that prevents this.
+    canvas.addEventListener("webglcontextlost", (lost) => {
+      // The next picture gets another. This one would be cleared when it comes back, and still shows what was there.
+      if (this.#last && isEmpty(this.#last)) this.#gl = undefined;
+      else {
+        lost.preventDefault();
+        this.#isGlLost = true;
+      }
+      drawElsewhere();
+    });
     canvas.addEventListener("webglcontextrestored", () => {
-      if (this.#brush?.canvas !== canvas) return;
       prepare(gl);
-      this.#draw();
+      this.#isGlLost = false;
+      drawElsewhere();
     });
     const draw = (picture: Picture) => {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
@@ -154,32 +166,5 @@ export class Painter {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
     return { canvas, draw };
-  }
-
-  /**
-   * Only in Safari and what else is made of WebKit, which knows this event. Nothing waits for it, as it may never answer:
-   * until then all is drawn with WebGL.
-   */
-  #askForGpu(): void {
-    if (this.#gpuIs !== "unasked" || !("GestureEvent" in globalThis) || !navigator.gpu) return;
-    this.#gpuIs = "asked";
-    const leave = () => this.#leaveGpu();
-    openGpu(navigator.gpu, leave).then((gpu) => {
-      if (this.#gpuIs === "asked") this.#gpu = gpu;
-      else gpu?.close();
-    }, leave);
-  }
-
-  /** After the first thing that goes wrong it is not tried again, as long as this page is open. */
-  #leaveGpu(): void {
-    if (this.#gpuIs === "gone") return;
-    this.#gpuIs = "gone";
-    const gpu = this.#gpu;
-    this.#gpu = undefined;
-    if (this.#brush?.isGpu || !this.#brush) {
-      this.#brush = undefined;
-      this.#draw();
-    }
-    gpu?.close();
   }
 }
