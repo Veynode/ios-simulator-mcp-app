@@ -178,13 +178,18 @@ test("a page that cannot connect here gets the same by way of its host", async (
     numbers.push(number);
     for (const unit of units) pictures.push(Buffer.from(unit, "base64")[1]!);
   };
-  // Two questions are open at once, as a page has them, and one says what was seen of the answers before.
-  for (let told = 0; pictures.length < PICTURES;) {
-    const seen = pictures.length - told;
-    told = pictures.length;
-    for (const heard of await Promise.all([screens.hear(ticket, seen), screens.hear(ticket, 0)])) take(heard);
-    expect(pictures.length - told).toBeLessThanOrEqual(13);
-  }
+  // Two questions are open at once, as a page has them, and each says what was seen of the answers before. Neither waits
+  // for the other: after the last picture one stays open until there is other news, which a slow Mac takes long for.
+  let seen = 0;
+  const ask = async () => {
+    while (pictures.length < PICTURES) {
+      const more = pictures.length - seen;
+      seen = pictures.length;
+      take(await screens.hear(ticket, more));
+      expect(pictures.length - seen).toBeLessThanOrEqual(13);
+    }
+  };
+  await Promise.race([ask(), ask()]);
   expect(pictures).toEqual(Array.from({ length: PICTURES }, (_, i) => i));
   expect(numbers).toEqual(numbers.map((_, i) => i + 1));
 
