@@ -22,7 +22,7 @@ function canvasOf(): Fake {
   return Object.assign(canvas, {
     getContext: (kind: string) => {
       canvas.kind = kind;
-      return kind === "2d" ? { canvas, drawImage } : gl;
+      return kind === "2d" ? { canvas, drawImage } : hasGl ? gl : null;
     },
     addEventListener: (name: string, hear: (event: Event) => void) => canvas.heard.set(name, hear),
   });
@@ -31,6 +31,7 @@ function canvasOf(): Fake {
 let past: unknown[] = [];
 /** Whether the pixels of all pictures are gone. */
 let isDead = false;
+let hasGl = true;
 class Frame {
   displayWidth = 10;
   displayHeight = 20;
@@ -45,14 +46,20 @@ const host = {
 } as unknown as HTMLElement;
 const tell = (canvas: Fake | undefined, name: string) => canvas?.heard.get(name)?.({ preventDefault() {} } as Event);
 
-const before = { document: globalThis.document, OffscreenCanvas: globalThis.OffscreenCanvas };
+const before = {
+  VideoFrame: globalThis.VideoFrame,
+  document: globalThis.document,
+  OffscreenCanvas: globalThis.OffscreenCanvas,
+};
 beforeEach(() => {
   canvases = [];
   past = [];
   shown = undefined;
   isDead = false;
+  hasGl = true;
   const getImageData = () => ({ data: [0, 0, 0, isDead ? 0 : 255] });
   Object.assign(globalThis, {
+    VideoFrame: Frame,
     document: { createElement: canvasOf, addEventListener: () => {} },
     OffscreenCanvas: class {
       getContext = () => ({ drawImage() {}, getImageData });
@@ -105,4 +112,28 @@ test("does not ask for a picture when one comes by itself", () => {
   painter.paint(frame());
   jest.runAllTimers();
   expect(ask).not.toHaveBeenCalled();
+});
+
+test("draws a picture that is no video with 2D, and each kind on a canvas that it keeps", () => {
+  const painter = new Painter(host);
+  const still = { width: 5, height: 6, close() {} } as unknown as ImageBitmap;
+  painter.paint(still);
+  painter.paint(still);
+  expect(shown).toMatchObject({ kind: "2d", width: 5, height: 6, drawn: [still, still] });
+  painter.paint(frame());
+  const gl = shown;
+  painter.paint(frame());
+  expect(shown).toBe(gl!);
+  expect(shown).toMatchObject({ kind: "webgl2", width: 10, height: 20 });
+  expect(canvases).toHaveLength(2);
+});
+
+test("keeps its canvas where there is no WebGL", () => {
+  hasGl = false;
+  const painter = new Painter(host);
+  const all = [frame(), frame(), frame()];
+  for (const one of all) painter.paint(one);
+  expect(shown).toMatchObject({ kind: "2d", drawn: all });
+  // The one that was asked for WebGL, and the one that is drawn on.
+  expect(canvases).toHaveLength(2);
 });

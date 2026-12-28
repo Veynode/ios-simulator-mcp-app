@@ -47,6 +47,9 @@ function prepare(gl: WebGL2RenderingContext): void {
 const sizeOf = (picture: Picture) =>
   "displayWidth" in picture ? { width: picture.displayWidth, height: picture.displayHeight } : picture;
 
+/** One that is no video. They are few, and WebGL in Safari leaves out the colours that a file says it has. */
+const isStill = (picture: Picture) => !(picture instanceof VideoFrame);
+
 /** When Safari's graphics process has ended, all pictures of before are empty, and only a new one helps. */
 function isEmpty(picture: Picture): boolean {
   const pen = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
@@ -82,6 +85,7 @@ export class Painter {
   paint(picture: Picture): void {
     const before = this.#last;
     this.#last = picture;
+    if (before && isStill(before) !== isStill(picture)) this.#brush = undefined;
     try {
       this.#draw();
     } finally {
@@ -99,7 +103,7 @@ export class Painter {
   #draw(): void {
     const picture = this.#last;
     if (!picture) return;
-    const { canvas, draw } = (this.#brush ??= this.#newBrush());
+    const { canvas, draw } = (this.#brush ??= this.#newBrush(picture));
     const { width, height } = sizeOf(picture);
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     draw(picture);
@@ -115,8 +119,9 @@ export class Painter {
   }
 
   /** One that WebGL has drawn on takes nothing else. */
-  #newBrush(): Brush {
-    const brush = (!this.#isGlLost && (this.#gl ??= this.#glBrush())) || this.#flatBrush();
+  #newBrush(picture: Picture): Brush {
+    const mayBeGl = !this.#isGlLost && !isStill(picture);
+    const brush = (mayBeGl && (this.#gl ??= this.#glBrush())) || this.#flatBrush();
     this.#show(brush.canvas);
     return brush;
   }
