@@ -12,7 +12,18 @@ import {
 import { toast } from "sonner";
 import { Aim } from "./aim";
 import { Device } from "./device";
-import { addPicture, call, connect, LateError, note, notify, putInChat, takesPictures } from "./host";
+import {
+  addFilm,
+  addPicture,
+  call,
+  connect,
+  LateError,
+  note,
+  notify,
+  putInChat,
+  takesFilms,
+  takesPictures,
+} from "./host";
 import { listen, placeOf } from "./input";
 import { describe, Drawing, drawSmall, elementAt, pictureOf } from "./marks";
 import { holdAt, typing } from "./typing";
@@ -413,7 +424,12 @@ const actions: Actions = {
     const { captured } = now();
     set({ captured: undefined });
     if (captured?.picture) add(captured.picture.then(addPicture));
-    else if (captured) tellAgent(`The person made a ${captured.kind} of ${captured.of}. It is in ${captured.path}`);
+    else if (captured) {
+      const { kind, of, path } = captured;
+      const tell = () => note(`The person made a ${kind} of ${of}. It is in ${path}`);
+      // Where the chat refuses it, the agent hears at least where it is.
+      add(kind === "recording" && takesFilms() ? addFilm(path).catch(tell) : tell());
+    }
   },
   keep() {
     if (!watching) return void toast.error("The simulator is not connected");
