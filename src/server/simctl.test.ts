@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { iosIn, pick, wayIn } from "./simctl";
+import { iosIn, inPlaceOf, pick, wayIn } from "./simctl";
 
 const device = (udid: string, name: string, state = "Booted") => ({ udid, name, state });
 
@@ -24,6 +24,15 @@ test("reads which way round the simulator's own screen is, and not another that 
   const others = screen(2, "TVOut", "External", "Portrait");
   expect(wayIn(others + screen(1, "LCD", "Integrated", "Landscape Left"))).toBe("landscape_left");
   expect(wayIn(others + screen(1, "LCD", "Integrated", "Ambiguous"))).toBeUndefined();
+});
+
+test("does not start a simulator beside one that runs, unless another is asked for", () => {
+  const one = (id: string, running: boolean) => ({ id, name: id, system: "iOS 27.3", running, folds: false });
+  const [on, off] = [one("A", true), one("B", false)];
+  expect(inPlaceOf([on, off], off)).toBe(on);
+  expect(inPlaceOf([on, off], off, true)).toBeUndefined();
+  expect(inPlaceOf([on, off], on)).toBeUndefined();
+  expect(inPlaceOf([off], off)).toBeUndefined();
 });
 
 test("takes the simulator that is meant, and asks when that is not clear", () => {

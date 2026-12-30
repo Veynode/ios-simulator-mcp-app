@@ -77,6 +77,10 @@ export function pick(all: Simulator[], wanted: string | undefined): Simulator {
   return one;
 }
 
+/** The one that runs already, where `wanted` would be started beside it unasked: each takes much of the computer. */
+export const inPlaceOf = (all: Simulator[], wanted: Simulator, another = false): Simulator | undefined =>
+  another || wanted.running ? undefined : all.find(({ running }) => running);
+
 export async function start(id: string): Promise<void> {
   // It waits until the Home Screen is there, and starts one that does not run.
   await run(["/usr/bin/xcrun", "simctl", "bootstatus", id, "-b"], START_MS);

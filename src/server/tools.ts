@@ -9,7 +9,7 @@ import logo from "./logo.svg" with { type: "text" };
 import { LONGEST } from "./from-page";
 import { MissingError } from "./missing";
 import type { Screens } from "./screens";
-import { pick, reconnect, simulators, start } from "./simctl";
+import { inPlaceOf, pick, reconnect, simulators, start } from "./simctl";
 
 const PAGE = "ui://ios-simulator/page";
 const HTML = "text/html;profile=mcp-app";
@@ -52,8 +52,8 @@ First call \`simulator\` with a \`device\`: it starts that one and shows it to t
 those there are. Then \`act\` opens an app, a built .app or an address, taps, types and swipes, several steps in one \
 call, and answers with what is on the screen. \`look\` only looks.
 
-Name the same \`device\` in each call. Others may be using those that run: take one that is off, or make one with \
-\`xcrun simctl create\`, unless the person means one of them. \`simctl\` is for what these tools do not do: make or \
+Name the same \`device\` in each call. Use the one that runs: each takes much of the computer, so do not start, make \
+or boot another unless the person asks for it, or the task needs another model or system. \`simctl\` is for what these tools do not do: make or \
 delete a simulator, permissions, push messages, the status bar, logs.`;
 
 /** Only one that runs: serve-sim would start any other. */
@@ -116,22 +116,35 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
     {
       title: "Simulator",
       description:
-        "Shows the person an iOS simulator (iPhone, iPad) beside the chat, starting it if it is off, and lists those there are. Call it first, with a device, whenever something is to be opened or tried on one. Then see and use it with `look` and `act`.",
-      inputSchema: z.object({ device }),
+        "Shows the person an iOS simulator (iPhone, iPad) beside the chat, starting it if it is off, and lists those there are. While one runs, another is started only with `another`. Call it first, with a device, whenever something is to be opened or tried on one. Then see and use it with `look` and `act`.",
+      inputSchema: z.object({
+        device,
+        another: z
+          .boolean()
+          .optional()
+          .describe("Starts it although one runs already: the person asked for it, or the task needs it"),
+      }),
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
     orMissing({ simulators: [] }, async (given) => {
+      let news = "";
       let shown = current;
       if (given.device !== undefined) {
-        const one = await meant(given.device);
-        shown = one.id;
+        const there = await simulators();
+        let one = pick(there, given.device);
+        const runs = inPlaceOf(there, one, given.another);
+        if (runs) {
+          news = `${one.name} is off and was not started, as ${runs.name} (${runs.id}) runs: use that one. If it has to be ${one.name}, call again with \`another: true\`.\n`;
+          one = runs;
+        }
+        shown = current = one.id;
         if (!one.running) await start(one.id);
       }
       const all = await simulators();
       const lines = all.map((one) => `${one.name} (${one.system}, ${one.id})${one.running ? ", running" : ""}`);
       const told: Simulators = { simulators: all, shown };
-      return answer(lines.join("\n"), told);
+      return answer(`${news}${lines.join("\n")}`, told);
     }),
   );
 
