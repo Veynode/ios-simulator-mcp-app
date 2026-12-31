@@ -1,6 +1,6 @@
 <h1><img src="https://raw.githubusercontent.com/Veynode/ios-simulator-mcp-app/main/docs/card.webp" width="100%" alt="iOS simulator"></h1>
 
-[![Check](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml/badge.svg)](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml) [![npm](https://img.shields.io/npm/v/@veynode/ios-simulator-mcp-app)](https://www.npmjs.com/package/@veynode/ios-simulator-mcp-app) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Check](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml/badge.svg)](https://github.com/Veynode/ios-simulator-mcp-app/actions/workflows/check.yml) [![npm](https://img.shields.io/npm/v/@veynode/ios-simulator-mcp-app)](https://www.npmjs.com/package/@veynode/ios-simulator-mcp-app) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Veynode/ios-simulator-mcp-app MCP server](https://glama.ai/mcp/servers/Veynode/ios-simulator-mcp-app/badges/score.svg)](https://glama.ai/mcp/servers/Veynode/ios-simulator-mcp-app)
 
 An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview) that shows an iOS simulator beside a chat. See it, touch it, type into it, and point out to the agent what you mean. The agent can use it too: it reads the screen, taps, types and opens your app by itself.
 
