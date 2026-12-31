@@ -57,7 +57,7 @@ An agent has three tools:
 
 - `simulator` shows one to the person, starts it if it is off, and lists those there are.
 - `look` tells what is on the screen as a tree, from iOS's accessibility, and gives a picture if it is asked for one.
-- `act` does several steps in one call, and answers with the screen after them. It stops at the first that fails.
+- `act` does several steps in one call, and answers with the screen after them. It stops at the first that fails, and before one for which the call has no time left: it has about 45 seconds.
 
 ```json
 {

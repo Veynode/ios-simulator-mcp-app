@@ -17,6 +17,7 @@ import {
   addPicture,
   call,
   connect,
+  keep,
   LateError,
   note,
   notify,
@@ -24,6 +25,7 @@ import {
   takesFilms,
   takesPictures,
 } from "./host";
+import { Own } from "./own";
 import { listen, placeOf } from "./input";
 import { describe, Drawing, drawSmall, elementAt, pictureOf } from "./marks";
 import { holdAt, typing } from "./typing";
@@ -86,6 +88,7 @@ let tries = 1;
 let triedAt = -Infinity;
 /** Only when the person wants to see it: not one that was shut down, because its page is scrolled into sight. */
 let mayStart = true;
+const own = new Own(keep);
 /** While something of the screen is being chosen, one question after the other. */
 let looking: ReturnType<typeof setTimeout> | undefined;
 let isAsking = false;
@@ -200,15 +203,22 @@ async function show(): Promise<void> {
   }
   wait("Connecting…");
   try {
-    const told = await call<Opened>("open", { id: now().chosen?.id, framed: kept?.id, longest: (asked = needed()) });
+    const told = await call<Opened>("open", {
+      id: now().chosen?.id ?? own.id,
+      framed: kept?.id,
+      longest: (asked = needed()),
+    });
     if (mine !== attempt) return;
     const { simulators } = told;
     const chosen = simulators.find(({ id }) => id === told.shown);
     set({ simulators, chosen });
+    if (chosen) own.show(chosen.id);
     if (told.missing) return sayMissing(told.missing);
     if (!chosen) {
       const text = "Choose one, and it is started.";
-      return say({ kind: "off", title: "No iOS simulator is running", text, action: "Look again" });
+      const isAny = simulators.some(({ running }) => running);
+      const title = isAny ? "This tab's simulator is gone" : "No iOS simulator is running";
+      return say({ kind: "off", title, text, action: "Look again" });
     }
     if (!chosen.running) {
       if (!mayStart) return say({ kind: "off", title: SHUT_DOWN, action: "Start again" });
@@ -383,6 +393,7 @@ const actions: Actions = {
   act,
   choose(simulator) {
     const { chosen, isConnected } = now();
+    own.choose(simulator.id);
     if (simulator.id === chosen?.id && isConnected) return;
     set({ chosen: simulator });
     mayStart = true;
@@ -606,6 +617,18 @@ const ready = connect({
       root.toggleAttribute("data-inline", displayMode === "inline");
       set({ isInline: displayMode === "inline" });
     }
+  },
+  onKept: (state) => {
+    own.restore(state);
+    // It may be off by now, and opening a tab anew is no reason to start one more.
+    if (own.id !== undefined) mayStart = false;
+  },
+  onResult: (result) => {
+    if (!own.brought(result) || now().chosen?.id === own.id) return;
+    // A host says it again when the page loads anew, long after: the call has started what it was to start.
+    mayStart = false;
+    set({ chosen: undefined });
+    void show();
   },
   onEnd: stop,
 });

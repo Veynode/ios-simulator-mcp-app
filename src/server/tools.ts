@@ -7,6 +7,7 @@ import type { Engines } from "./engines";
 import { version } from "../../package.json";
 import logo from "./logo.svg" with { type: "text" };
 import { LONGEST } from "./from-page";
+import { chatIn, InUse } from "./in-use";
 import { MissingError } from "./missing";
 import type { Screens } from "./screens";
 import { inPlaceOf, pick, reconnect, simulators, start } from "./simctl";
@@ -29,6 +30,10 @@ const framed = z.boolean().optional();
 const longest = LONGEST.optional();
 const id = z.string().regex(/^[\dA-F-]{36}$/i, "Not a simulator's id");
 
+/** With the line on who else is at it before what there is to say. */
+const warned = (warning: string, result: CallToolResult): CallToolResult =>
+  warning ? { ...result, content: [{ type: "text", text: warning }, ...result.content] } : result;
+
 const answer = (text: string, told: object): CallToolResult => ({
   content: [{ type: "text", text }],
   structuredContent: { ...told },
@@ -36,9 +41,9 @@ const answer = (text: string, told: object): CallToolResult => ({
 
 /** Not as an error: a host may keep what else it tells from the page. */
 const orMissing =
-  <Given>(none: Simulators, tool: (given: Given) => Promise<CallToolResult>) =>
-  (given: Given): Promise<CallToolResult> =>
-    tool(given).catch((error: unknown) => {
+  <Given, Rest extends unknown[]>(none: Simulators, tool: (given: Given, ...rest: Rest) => Promise<CallToolResult>) =>
+  (given: Given, ...rest: Rest): Promise<CallToolResult> =>
+    tool(given, ...rest).catch((error: unknown) => {
       if (!(error instanceof MissingError)) throw error;
       return answer(error.message, { ...none, missing: error.missing });
     });
@@ -87,10 +92,14 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
   }));
 
   const agent = new Agent(engines);
+  const used = new InUse();
   /** The one that the person or the agent used last. */
   let current: string | undefined;
   // A page that is opened anew would start it again.
-  screens.onShutDown = (id) => (current = current === id ? undefined : current);
+  screens.onShutDown = (id) => {
+    used.forget(id);
+    if (current === id) current = undefined;
+  };
 
   /** As they were the last time. */
   let known: Simulator[] = [];
@@ -104,12 +113,19 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
     return before;
   }
 
-  /** The one an agent means: by its name or id, else the only one that runs. */
+  /** The one an agent means, to see or use it: by its name or id, else the only one that runs. */
   async function meant(wanted: string | undefined): Promise<Simulator> {
-    const one = pick(await simulators(), wanted);
+    // One that is off does not become the current one: the next new page would start it.
+    const one = running(pick(await simulators(), wanted));
     current = one.id;
     return one;
   }
+
+  /** Beside a device in the list. */
+  const busy = (id: string, chat: string | undefined) => {
+    const since = used.since(id, chat);
+    return since === undefined ? "" : `, another chat used it ${since}`;
+  };
 
   server.registerTool(
     "simulator",
@@ -127,22 +143,33 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
       annotations: { readOnlyHint: true },
       _meta: { ui: { resourceUri: PAGE, entrypoints: [{ type: "thread" }, { type: "global" }] } },
     },
-    orMissing({ simulators: [] }, async (given) => {
+    orMissing({ simulators: [] }, async (given, { mcpReq }) => {
+      const chat = chatIn(mcpReq._meta);
       let news = "";
       let shown = current;
       if (given.device !== undefined) {
         const there = await simulators();
-        let one = pick(there, given.device);
-        const runs = inPlaceOf(there, one, given.another);
-        if (runs) {
+        const one = pick(there, given.device);
+        const runs = inPlaceOf(there, one, given.another, (id) => used.since(id, chat) !== undefined);
+        const since = runs && used.since(runs.id, chat);
+        if (since !== undefined) {
+          news = `${one.name} is off and was not started. ${runs!.name} (${runs!.id}) runs, but another chat used it ${since}. To start ${one.name}, call again with \`another: true\`, or ask the person.\n`;
+          shown = undefined;
+        } else if (runs) {
           news = `${one.name} is off and was not started, as ${runs.name} (${runs.id}) runs: use that one. If it has to be ${one.name}, call again with \`another: true\`.\n`;
-          one = runs;
+          shown = current = runs.id;
+        } else {
+          shown = current = one.id;
+          if (!one.running) used.forget(one.id);
+          news = used.warning(one.id, one.name, chat);
+          used.take(one.id, chat);
+          if (!one.running) await start(one.id);
         }
-        shown = current = one.id;
-        if (!one.running) await start(one.id);
       }
       const all = await simulators();
-      const lines = all.map((one) => `${one.name} (${one.system}, ${one.id})${one.running ? ", running" : ""}`);
+      const lines = all.map(
+        (one) => `${one.name} (${one.system}, ${one.id})${one.running ? ", running" : ""}${busy(one.id, chat)}`,
+      );
       const told: Simulators = { simulators: all, shown };
       return answer(`${news}${lines.join("\n")}`, told);
     }),
@@ -165,8 +192,13 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
       inputSchema: z.object({ device, picture }),
       annotations: { readOnlyHint: true },
     },
-    async (given, { mcpReq }) =>
-      said(await agent.look(running(await meant(given.device)), given.picture ?? false, mcpReq.signal)),
+    async (given, { mcpReq }) => {
+      const since = performance.now();
+      const chat = chatIn(mcpReq._meta);
+      const on = await meant(given.device);
+      const warning = used.warning(on.id, on.name, chat);
+      return warned(warning, said(await agent.act(on, [], given.picture ?? false, mcpReq.signal, since)));
+    },
   );
 
   server.registerTool(
@@ -174,12 +206,19 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
     {
       title: "Use the simulator",
       description:
-        'Does steps on an iOS simulator, one after the other, and answers with the screen as `look` does. Put all you can foresee into one call. A step does one thing: { tap: "Continue" }, { swipe: [200, 600, 200, 200] }, { type: "hello" }, { key: "return" }, { open: "com.apple.Preferences" }. It stops at the first that fails.',
+        'Does steps on an iOS simulator, one after the other, and answers with the screen as `look` does. Put all you can foresee into one call. A step does one thing: { tap: "Continue" }, { swipe: [200, 600, 200, 200] }, { type: "hello" }, { key: "return" }, { open: "com.apple.Preferences" }. It stops at the first that fails. One call has about 45 seconds, waits included: steps that do not fit are not begun, and the answer says from which one to call again.',
       inputSchema: z.object({ device, steps: z.array(STEP).min(1).max(50), picture }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    async (given, { mcpReq }) =>
-      said(await agent.act(running(await meant(given.device)), given.steps, given.picture ?? false, mcpReq.signal)),
+    async (given, { mcpReq }) => {
+      const since = performance.now();
+      const chat = chatIn(mcpReq._meta);
+      const on = await meant(given.device);
+      const warning = used.warning(on.id, on.name, chat);
+      used.take(on.id, chat);
+      const answer = await agent.act(on, given.steps, given.picture ?? false, mcpReq.signal, since);
+      return warned(warning, said(answer));
+    },
   );
 
   // At once what the page would ask for one after the other: from a phone each way there and back is long.
@@ -196,7 +235,10 @@ export function simulatorServer(engines: Engines, screens: Screens, page: () => 
       async (given: { id?: string | undefined; framed?: string | undefined; longest?: number | undefined }) => {
         const wanted = given.id ?? current;
         const all = await listQuickly(wanted);
-        const one = all.find(({ id }) => id === wanted) ?? all.find(({ running }) => running);
+        // A page's own that was deleted is not replaced: another may be in use, and touches would go there.
+        const one =
+          all.find(({ id }) => id === wanted) ??
+          (given.id === undefined ? all.find(({ running }) => running) : undefined);
         const told: Opened = { simulators: all, shown: one?.id };
         if (!one?.running) return answer("", told);
         current = one.id;

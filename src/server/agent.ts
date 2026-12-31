@@ -10,11 +10,15 @@ import { quoted } from "../quoted";
 import { angleOf, seenBox, turned, upright } from "../turn";
 import type { Engines } from "./engines";
 import { keysFor, NAMED } from "./keyboard";
-import { ask, frontOf, Link, type Look, lookAt } from "./link";
+import { ask, frontOf, Link, type Look, lookAt, UnreadableError } from "./link";
 import { run } from "./run";
 import { changeAppearance, isDeaf, open } from "./simctl";
 import { strike, type } from "./type";
 
+/** A host may give up on a call after a minute, and then the agent hears nothing of what was done. */
+const BUDGET_MS = 45_000;
+/** A read of the screen fails now and then, mostly only once. So long is waited before each further try. */
+const AGAIN_MS = [500, 1000, 2000, 3000];
 /** An animation that never ends is not waited for longer. */
 const REST_MS = 3000;
 /** After it was waited for in vain: a clock that ticks would hold up every step. */
@@ -88,17 +92,17 @@ export class Agent {
 
   /**
    * The steps in their order, up to the first that fails, and what is on the screen then. One call after the other on
-   * each simulator: it has one screen, and its fingers would mix.
+   * each simulator: it has one screen, and its fingers would mix. `since`: when the call came, by `performance.now`.
    */
-  act(shown: Shown, steps: Step[], picture: boolean, signal: AbortSignal): Promise<Answer> {
-    const own = () => this.#act(shown, steps, picture, signal);
+  act(shown: Shown, steps: Step[], picture: boolean, signal: AbortSignal, since = performance.now()): Promise<Answer> {
+    const own = () => this.#act(shown, steps, picture, signal, since + BUDGET_MS);
     const work = (this.#work.get(shown.id) ?? Promise.resolve()).then(own, own);
     this.#work.set(shown.id, work);
     return work;
   }
 
   /** `signal`: who asked does not wait for it any more. */
-  async #act(shown: Shown, steps: Step[], picture: boolean, signal: AbortSignal): Promise<Answer> {
+  async #act(shown: Shown, steps: Step[], picture: boolean, signal: AbortSignal, until: number): Promise<Answer> {
     signal.throwIfAborted();
     const { engine, leave } = await this.#engines.watch(shown.id);
     const closing = [leave];
@@ -106,6 +110,7 @@ export class Agent {
       const { helper } = engine;
       let seen: Seen | undefined;
       let wrong = "";
+      let left = "";
       let patience = REST_MS;
       const link = new Link(`${helper.replace("http", "ws")}/ws`, {
         onDeaf: () => {},
@@ -113,13 +118,16 @@ export class Agent {
         folds: shown.folds,
       });
       closing.push(() => link.close());
-      const [deaf] = await Promise.all([steps.some(needsTouch) && isDeaf(shown.id), link.ready]);
-      if (deaf) throw new Error(DEAF);
+      const [isCut] = await Promise.all([steps.some(needsTouch) && isDeaf(shown.id), link.ready]);
+      if (isCut) throw new Error(deaf(shown));
       for (const [i, step] of steps.entries()) {
         signal.throwIfAborted();
+        left = outOfTime(step, i, steps.length, until - performance.now());
+        if (left) break;
         try {
           // Where something is has to be known only then, and it may have moved.
-          if (step.tap !== undefined || step.swipe || step.pinch || step.turn) seen ??= await see(shown.id, helper);
+          if (step.tap !== undefined || step.swipe || step.pinch || step.turn)
+            seen ??= await see(shown.id, helper, signal);
           await take(step, { shown, helper, link, seen, signal });
         } catch (error) {
           wrong = `Step ${i + 1} of ${steps.length} did not work, and none after it was done: ${messageOf(error)}`;
@@ -130,12 +138,11 @@ export class Agent {
         seen = undefined;
         if (next?.wait === undefined) patience = (await rest(helper, patience)) ? REST_MS : RESTLESS_MS;
       }
-      seen ??= await see(shown.id, helper).catch((error: unknown) => {
-        const why = messageOf(error);
-        throw new Error(wrong.endsWith(why) ? wrong : [wrong, why].filter(Boolean).join("\n\n"), { cause: error });
+      seen ??= await see(shown.id, helper, signal).catch((error: unknown) => {
+        throw new Error(unread(wrong || left, steps.length, messageOf(error)), { cause: error });
       });
       return {
-        text: [wrong, describeScreen(shown, seen)].filter(Boolean).join("\n\n"),
+        text: [wrong || left, describeScreen(shown, seen)].filter(Boolean).join("\n\n"),
         failed: wrong !== "",
         ...(picture && { picture: await pictureOf(helper, seen) }),
       };
@@ -145,8 +152,42 @@ export class Agent {
   }
 }
 
-const DEAF =
-  "Touches do not reach this simulator, because another program uses Xcode's own way to touch it. The person can press “Reconnect touch” in the simulator that you show them. Its Home Screen starts anew then, and its open apps close.";
+const deaf = ({ name, id }: Shown) =>
+  `Touches do not reach ${name} (${id}), because another program, such as Xcode's Device Hub, uses Xcode's own way to touch it. The person can press “Reconnect touch” on the page of this very simulator: show it to them with the tool \`simulator\`. Its Home Screen starts anew then, and its open apps close.`;
+
+/** Why this step is not begun: there is not time left for it in this call. Empty: there is. */
+export function outOfTime({ wait = 0 }: Step, done: number, all: number, left: number): string {
+  if (left > wait * 1000) return "";
+  const did = done === 0 ? `none of the ${all} steps` : `steps 1 to ${done} of ${all}`;
+  return `The time for one call was up: did ${did}. Call again with the rest, from step ${done + 1}.`;
+}
+
+/** What to say when the screen cannot be read after the steps: an agent that does not know would repeat them. */
+export function unread(before: string, steps: number, why: string): string {
+  if (before.endsWith(why)) return before;
+  if (before) return `${before}\n\n${why}`;
+  if (steps === 0) return why;
+  const done = steps === 1 ? "The step was done" : `All ${steps} steps were done`;
+  return `${done}, but the screen could not be read after that. Look again before you repeat anything.\n\n${why}`;
+}
+
+/** Reads the screen, and again while that fails in a way that often passes. `last`: what is done when it does not. */
+export async function patiently<Read>(
+  read: () => Promise<Read>,
+  last: () => Promise<Read>,
+  signal: AbortSignal,
+  again = AGAIN_MS,
+): Promise<Read> {
+  for (const ms of again) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!(error instanceof UnreadableError)) throw error;
+      await pause(ms, undefined, { signal });
+    }
+  }
+  return last();
+}
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** Another key may follow at once. After a text that is pasted it may not: iOS would leave the text out. */
 const isKeys = ({ type: text, key }: Step) => key !== undefined || (text !== undefined && keysFor(text) !== undefined);
@@ -160,8 +201,12 @@ async function rest(helper: string, ms: number): Promise<boolean> {
   return settle?.settled ?? true;
 }
 
-async function see(id: string, helper: string): Promise<Seen> {
-  const look = await lookAt(id, helper);
+async function see(id: string, helper: string, signal: AbortSignal): Promise<Seen> {
+  const look = await patiently(
+    () => lookAt(id, helper),
+    () => lookAt(id, helper, true),
+    signal,
+  );
   const { width, height } = look.size;
   const boxes = look.elements.flatMap((element) => {
     const { x, y, ...of } = seenBox(element, look.orientation);

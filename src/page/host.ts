@@ -6,6 +6,10 @@ type ToolResult = { content?: { type: string; text?: string }[]; structuredConte
 export type HostListener = {
   /** What the host says of itself: at first all of it, later what has changed. */
   onContext: (context: Json) => void;
+  /** What it has kept of this tab for the page, once at the beginning. */
+  onKept: (state: unknown) => void;
+  /** The call that brought the page has ended. */
+  onResult: (result: unknown) => void;
   /** It takes the page away. */
   onEnd: () => void;
 };
@@ -43,7 +47,7 @@ export async function call<Result>(name: string, args: Json = {}, ms = ANSWER_MS
   return result.structuredContent as Result;
 }
 
-export async function connect({ onContext, onEnd }: HostListener): Promise<void> {
+export async function connect({ onContext, onKept, onResult, onEnd }: HostListener): Promise<void> {
   addEventListener("message", ({ source, data }: MessageEvent<Json>) => {
     if (source !== parent || data?.jsonrpc !== "2.0") return;
     if (data.method === undefined) {
@@ -54,6 +58,7 @@ export async function connect({ onContext, onEnd }: HostListener): Promise<void>
       return;
     }
     if (data.method === "ui/notifications/host-context-changed") onContext((data.params ?? {}) as Json);
+    if (data.method === "ui/notifications/tool-result") onResult(data.params);
     if (data.method === "ui/resource-teardown") onEnd();
     if (data.id !== undefined) post({ id: data.id, result: {} });
   });
@@ -70,9 +75,13 @@ export async function connect({ onContext, onEnd }: HostListener): Promise<void>
   const isVeynode = hostInfo?.name === "Veynode";
   isTakingPictures = isVeynode && hostCapabilities?.message?.image !== undefined;
   isTakingFiles = isVeynode && hostCapabilities?.message?.resourceLink !== undefined;
+  onKept((hostContext as { viewState?: unknown }).viewState);
   onContext(hostContext);
   notify("ui/notifications/initialized", {});
 }
+
+/** Kept for this tab, where the host keeps anything. */
+export const keep = (state: Json): void => void request("ui/set-view-state", { state }).catch(() => {});
 
 /** The agent hears this with the person's next words. Each one takes the place of the last. */
 export const note = (text: string): Promise<unknown> =>

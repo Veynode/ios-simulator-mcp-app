@@ -167,6 +167,15 @@ export type Snapshot = {
   }[];
 };
 
+/** serve-sim answered, but not with what is on the screen. */
+export class UnreadableError extends Error {}
+
+/** What serve-sim says of why it does not give something. */
+async function whyNot(answer: Response): Promise<string> {
+  const said = (await answer.json().catch(() => ({}))) as { error?: string; message?: string };
+  return said.message || said.error || `serve-sim answers ${answer.status}`;
+}
+
 /** What is on the screen now. */
 export type Look = {
   elements: Element[];
@@ -176,15 +185,20 @@ export type Look = {
   size: { width: number; height: number };
 };
 
-export async function lookAt(id: string, helper: string): Promise<Look> {
+/**
+ * What is on the screen. `blind`: of a Duo, whose size serve-sim says by itself, without the things on it when they
+ * cannot be read, so that a picture and a tap at a place still work.
+ */
+export async function lookAt(id: string, helper: string, blind = false): Promise<Look> {
   const [seen, front, config, orientation = "portrait"] = await Promise.all([
     ask(helper, "/ax/snapshot"),
     frontOf(helper),
     configOf(helper),
     orientationOf(id),
   ]);
-  if (!seen.ok) throw new Error("The simulator does not say what is on its screen. It may be starting, or shut down");
-  const snapshot = (await seen.json()) as Snapshot;
+  if (!seen.ok && !(blind && config.hingeDegrees !== undefined))
+    throw new UnreadableError(`The screen of the simulator cannot be read: ${await whyNot(seen)}`);
+  const snapshot = seen.ok ? ((await seen.json()) as Snapshot) : { screen: { width: 0, height: 0 }, nodes: [] };
   const isAcross = orientation.startsWith("landscape");
   if (config.hingeDegrees !== undefined) {
     // What it says of the size is of the outer one of the two screens, also when the inner one is lit.

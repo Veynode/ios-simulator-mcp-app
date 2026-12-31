@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import type { Orientation, Simulator } from "../messages";
 import { noSimulator, whyNoSimctl } from "./missing";
-import { run } from "./run";
+import { run, SlowError } from "./run";
 
 type Listed = {
   devices: Record<
@@ -15,13 +15,22 @@ type Listed = {
 /** A cold one takes a while, and the first start of a new one longer. */
 const START_MS = 180_000;
 const INSTALL_MS = 120_000;
+/** A busy Mac needs long to open something, and a call of `act` has to end. */
+const OPEN_MS = 30_000;
 /** 1: Xcode 27's own way to touch a simulator is on, and the one that serve-sim uses is cut off. */
 const DEAF = "com.apple.coredevice.dtuhidd.active";
 
-const simctl = (...args: string[]) =>
-  run(["/usr/bin/xcrun", "simctl", ...args]).catch(async (error: Error) => {
+const simctlWithin = (timeout: number | undefined, ...args: string[]) =>
+  run(["/usr/bin/xcrun", "simctl", ...args], timeout).catch(async (error: Error) => {
     throw whyNoSimctl(error.message, await xcode(), process.platform === "darwin") ?? error;
   });
+const simctl = (...args: string[]) => simctlWithin(undefined, ...args);
+
+/** What was ended for taking too long may have been taken on by the simulator all the same. */
+export const mayStillOpen = (error: unknown): never => {
+  if (!(error instanceof SlowError)) throw error;
+  throw new Error(`${error.message}. It may still open: look before you try again`, { cause: error });
+};
 
 /** Where Xcode is, whether it is chosen or not. A Mac may not have it in its index. */
 async function xcode(): Promise<string | undefined> {
@@ -77,9 +86,20 @@ export function pick(all: Simulator[], wanted: string | undefined): Simulator {
   return one;
 }
 
-/** The one that runs already, where `wanted` would be started beside it unasked: each takes much of the computer. */
-export const inPlaceOf = (all: Simulator[], wanted: Simulator, another = false): Simulator | undefined =>
-  another || wanted.running ? undefined : all.find(({ running }) => running);
+/**
+ * The one that runs already, where `wanted` would be started beside it unasked: each takes much of the computer. Rather
+ * one that is not `busy`.
+ */
+export function inPlaceOf(
+  all: Simulator[],
+  wanted: Simulator,
+  another = false,
+  busy: (id: string) => boolean = () => false,
+): Simulator | undefined {
+  if (another || wanted.running) return undefined;
+  const on = all.filter(({ running }) => running);
+  return on.find(({ id }) => !busy(id)) ?? on[0];
+}
 
 export async function start(id: string): Promise<void> {
   // It waits until the Home Screen is there, and starts one that does not run.
@@ -146,11 +166,11 @@ export async function open(id: string, what: string): Promise<string | undefined
     await run(["/usr/bin/xcrun", "simctl", "install", id, built], INSTALL_MS);
     const said = await run(["/usr/bin/plutil", "-extract", "CFBundleIdentifier", "raw", `${built}/Info.plist`]);
     const app = said.trim();
-    await simctl("launch", "--terminate-running-process", id, app);
+    await simctlWithin(OPEN_MS, "launch", "--terminate-running-process", id, app).catch(mayStillOpen);
     return app;
   }
   const isAddress = what.includes(":");
-  await simctl(isAddress ? "openurl" : "launch", id, what);
+  await simctlWithin(OPEN_MS, isAddress ? "openurl" : "launch", id, what).catch(mayStillOpen);
   return isAddress ? undefined : what;
 }
 

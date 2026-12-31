@@ -13,6 +13,9 @@ export const reasonIn = (wrong: string): string =>
     .slice(0, 3)
     .join(" ");
 
+/** It was ended because it took too long. */
+export class SlowError extends Error {}
+
 /** Runs a program of the Mac or of Xcode, with fixed arguments and never through a shell. */
 export async function run(command: string[], timeout = TIMEOUT_MS, input = ""): Promise<string> {
   // Without this, `simctl pbcopy` takes a text for something else than UTF-8.
@@ -21,6 +24,10 @@ export async function run(command: string[], timeout = TIMEOUT_MS, input = ""): 
   // It may end before it has read all of it.
   child.stdin.on("error", () => {}).end(input);
   const [[code], said, wrong] = await Promise.all([once(child, "close"), text(child.stdout), text(child.stderr)]);
-  if (code !== 0) throw new Error(reasonIn(wrong) || `${command.slice(0, 3).join(" ")} did not work`);
+  if (code !== 0) {
+    const what = command.slice(0, 3).join(" ");
+    if (child.killed) throw new SlowError(`${what} did not answer in ${timeout / 1000} seconds`);
+    throw new Error(reasonIn(wrong) || `${what} did not work`);
+  }
   return said;
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { iosIn, inPlaceOf, pick, wayIn } from "./simctl";
+import { SlowError } from "./run";
+import { iosIn, inPlaceOf, mayStillOpen, pick, wayIn } from "./simctl";
 
 const device = (udid: string, name: string, state = "Booted") => ({ udid, name, state });
 
@@ -18,6 +19,11 @@ test("takes the iPhones and iPads, those that run first, and no watches or telev
   ]);
 });
 
+test("says of what took too long to open that it may still open", () => {
+  expect(() => mayStillOpen(new SlowError("openurl did not answer"))).toThrow("may still open");
+  expect(() => mayStillOpen(new Error("Invalid device"))).toThrow(/^Invalid device$/);
+});
+
 test("reads which way round the simulator's own screen is, and not another that is connected", () => {
   const screen = (number: number, name: string, type: string, way: string) =>
     `    (${number}) ${name}:\n        Screen ID: ${number}\n        Name: ${name}\n        Screen Type: ${type}\n        UI Orientation: ${way}\n`;
@@ -33,6 +39,13 @@ test("does not start a simulator beside one that runs, unless another is asked f
   expect(inPlaceOf([on, off], off, true)).toBeUndefined();
   expect(inPlaceOf([on, off], on)).toBeUndefined();
   expect(inPlaceOf([off], off)).toBeUndefined();
+});
+
+test("puts one that runs and that no other chat is at before one that is busy", () => {
+  const one = (id: string, running: boolean) => ({ id, name: id, system: "iOS 27.3", running, folds: false });
+  const [first, second, off] = [one("A", true), one("C", true), one("B", false)];
+  expect(inPlaceOf([first, second, off], off, false, (id) => id === "A")).toBe(second);
+  expect(inPlaceOf([first, off], off, false, () => true)).toBe(first);
 });
 
 test("takes the simulator that is meant, and asks when that is not clear", () => {

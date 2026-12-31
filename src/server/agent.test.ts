@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { Agent, asTree, describeScreen, middleOf } from "./agent";
+import { Agent, asTree, describeScreen, middleOf, outOfTime, patiently, unread } from "./agent";
+import { UnreadableError } from "./link";
 
 const thing = (label: string, x: number, y: number, width: number, height: number, id?: string, kind = "button") => ({
   element: { kind, label, x: 0, y: 0, width: 0, height: 0, ...(id && { id }) },
@@ -97,4 +98,32 @@ test("works for one after the other on a simulator, also after one that failed",
   first.reject(new Error("It does not start"));
   expect((await both).map(({ status }) => status)).toEqual(["rejected", "rejected"]);
   expect(begun).toBe(2);
+});
+
+test("does not begin a step for which the call has no time left, and says where to go on", () => {
+  expect(outOfTime({ tap: "OK" }, 3, 5, 1000)).toBe("");
+  expect(outOfTime({ wait: 20 }, 3, 5, 10_000)).toContain(
+    "did steps 1 to 3 of 5. Call again with the rest, from step 4",
+  );
+  expect(outOfTime({ tap: "OK" }, 0, 5, -1)).toContain("did none of the 5 steps");
+});
+
+test("says that the steps were done when the screen cannot be read after them", () => {
+  expect(unread("", 3, "No answer")).toStartWith("All 3 steps were done");
+  expect(unread("", 0, "No answer")).toBe("No answer");
+  expect(unread("Step 1 of 2 did not work: No answer", 2, "No answer")).toBe("Step 1 of 2 did not work: No answer");
+});
+
+test("reads the screen again after a failure that passes, and after no other", async () => {
+  const { signal } = new AbortController();
+  let reads = 0;
+  const failing = async () => {
+    if (++reads < 3) throw new UnreadableError("busy");
+    return "screen";
+  };
+  expect(await patiently(failing, async () => "blind", signal, [0, 0, 0])).toBe("screen");
+  reads = 0;
+  expect(await patiently(failing, async () => "blind", signal, [0])).toBe("blind");
+  const gone = () => Promise.reject(new Error("shut down"));
+  await expect(patiently(gone, async () => "blind", signal, [0])).rejects.toThrow("shut down");
 });
